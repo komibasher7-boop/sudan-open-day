@@ -27,6 +27,10 @@ const ADMIN_ENC_BUNDLE_B64 =
 const ADMIN_TOKEN_SHA256 =
   "1d37c4c8dc3ea7da7adb6b43abd30a4ea4127a911ff28f867dec11dce17d3037";
 
+const REGULAR_MAX_ADULTS = 5;
+const REGULAR_MAX_CHILDREN = 5;
+const SYNC_CHANNEL_NAME = "sdn_besancon_2027_sync_v3";
+
 const EVENT_DATE_ISO = "2027-01-09T12:00:00+01:00";
 const MAPS_URL =
   "https://www.google.com/maps/search/?api=1&query=SALLE+BATTANT+48+rue+Battant+Besancon";
@@ -170,6 +174,45 @@ async function sha256Hex(str) {
     .join("");
 }
 
+// Module-level cache for verified admin tokens (instant 0ms repeat checks)
+const tokenVerifyCache = new Map();
+async function isValidAdminToken(token) {
+  if (!token || typeof token !== "string") return false;
+  if (tokenVerifyCache.has(token)) return tokenVerifyCache.get(token);
+  const h = await sha256Hex(token);
+  const ok = h === ADMIN_TOKEN_SHA256;
+  tokenVerifyCache.set(token, ok);
+  return ok;
+}
+
+function eventKey(ev) {
+  return `${ev.op}|${ev.id}|${ev.ts || 0}`;
+}
+
+function mergeEventArrays(existing, incoming) {
+  const map = new Map();
+  for (const ev of existing || []) {
+    if (ev && ev.op && ev.id) map.set(eventKey(ev), ev);
+  }
+  for (const ev of incoming || []) {
+    if (ev && ev.op && ev.id) map.set(eventKey(ev), ev);
+  }
+  return Array.from(map.values());
+}
+
+function normalizeArabicDigits(str) {
+  return String(str ?? "")
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
+}
+
+function clampCount(raw, minVal, maxVal) {
+  const parsed = parseInt(normalizeArabicDigits(raw), 10);
+  const safe = Number.isFinite(parsed) ? parsed : minVal;
+  const floored = Math.max(minVal, safe);
+  return maxVal !== null && maxVal !== undefined ? Math.min(maxVal, floored) : floored;
+}
+
 // ============================================================================
 // Deterministic Event-Log Reducer (idempotent, zero overwrites, zero data loss)
 // ============================================================================
@@ -193,20 +236,18 @@ async function reduceEventLog(archiveObj, events) {
   const dedupMap = new Map();
   for (const ev of events || []) {
     if (!ev || !ev.op || !ev.id) continue;
-    const k = `${ev.op}|${ev.id}|${ev.ts || 0}`;
-    dedupMap.set(k, ev);
+    dedupMap.set(eventKey(ev), ev);
   }
 
   const sorted = Array.from(dedupMap.values()).sort(
     (a, b) => (a.ts || 0) - (b.ts || 0) || String(a.id).localeCompare(String(b.id))
   );
 
-  // Verify admin tokens once
+  // Verify admin tokens once (cached)
   const validTokens = new Set();
   for (const ev of sorted) {
     if (ev.at && !validTokens.has(ev.at)) {
-      const h = await sha256Hex(ev.at);
-      if (h === ADMIN_TOKEN_SHA256) validTokens.add(ev.at);
+      if (await isValidAdminToken(ev.at)) validTokens.add(ev.at);
     }
   }
 
@@ -217,30 +258,34 @@ async function reduceEventLog(archiveObj, events) {
   }
 
   for (const ev of sorted) {
+    const isAdminOp = Boolean(ev.at && validTokens.has(ev.at));
     if (ev.op === "add") {
       if (!map.has(ev.id) && !deletedIds.has(ev.id)) {
         maxNumber += 1;
+        // Admin: unlimited (مفتوح) | Regular user: capped at 5
+        const maxAdults = isAdminOp ? null : REGULAR_MAX_ADULTS;
+        const maxChildren = isAdminOp ? null : REGULAR_MAX_CHILDREN;
         map.set(ev.id, {
           id: ev.id,
           number: maxNumber,
           enc: ev.enc || "",
-          adults: Math.max(1, Math.min(30, parseInt(ev.adults, 10) || 1)),
-          children: Math.max(0, Math.min(30, parseInt(ev.children, 10) || 0)),
+          adults: clampCount(ev.adults, 1, maxAdults),
+          children: clampCount(ev.children, 0, maxChildren),
           hasComment: Boolean(ev.hasComment),
-          present: Boolean(ev.present && validTokens.has(ev.at)),
+          present: Boolean(ev.present && isAdminOp),
           checkedInAt:
-            ev.present && validTokens.has(ev.at)
+            ev.present && isAdminOp
               ? ev.checkedInAt || new Date(ev.ts || Date.now()).toISOString()
               : null,
-          eventPresent: Boolean(ev.eventPresent && validTokens.has(ev.at)),
+          eventPresent: Boolean(ev.eventPresent && isAdminOp),
           eventCheckedInAt:
-            ev.eventPresent && validTokens.has(ev.at)
+            ev.eventPresent && isAdminOp
               ? ev.eventCheckedInAt || new Date(ev.ts || Date.now()).toISOString()
               : null,
           createdAt: new Date(ev.ts || Date.now()).toISOString(),
         });
       }
-    } else if (ev.op === "checkin" && validTokens.has(ev.at)) {
+    } else if (ev.op === "checkin" && isAdminOp) {
       const existing = map.get(ev.id);
       if (existing) {
         existing.present = Boolean(ev.present);
@@ -248,7 +293,7 @@ async function reduceEventLog(archiveObj, events) {
           ? ev.checkedInAt || new Date(ev.ts || Date.now()).toISOString()
           : null;
       }
-    } else if (ev.op === "event_checkin" && validTokens.has(ev.at)) {
+    } else if (ev.op === "event_checkin" && isAdminOp) {
       const existing = map.get(ev.id);
       if (existing) {
         existing.eventPresent = Boolean(ev.eventPresent);
@@ -256,17 +301,18 @@ async function reduceEventLog(archiveObj, events) {
           ? ev.eventCheckedInAt || new Date(ev.ts || Date.now()).toISOString()
           : null;
       }
-    } else if (ev.op === "edit" && validTokens.has(ev.at)) {
+    } else if (ev.op === "edit" && isAdminOp) {
       const existing = map.get(ev.id);
       if (existing) {
         if (ev.enc) existing.enc = ev.enc;
+        // Admin edit: unlimited (مفتوح)
         if (ev.adults !== undefined)
-          existing.adults = Math.max(1, Math.min(30, parseInt(ev.adults, 10) || 1));
+          existing.adults = clampCount(ev.adults, 1, null);
         if (ev.children !== undefined)
-          existing.children = Math.max(0, Math.min(30, parseInt(ev.children, 10) || 0));
+          existing.children = clampCount(ev.children, 0, null);
         if (ev.hasComment !== undefined) existing.hasComment = Boolean(ev.hasComment);
       }
-    } else if (ev.op === "delete" && validTokens.has(ev.at)) {
+    } else if (ev.op === "delete" && isAdminOp) {
       map.delete(ev.id);
       deletedIds.add(ev.id);
     }
@@ -682,6 +728,191 @@ function formatArabicTime(iso) {
 }
 
 // ============================================================================
+// Memoized Style Sheet (mounted once — never re-reconciled on state changes)
+// ============================================================================
+const SudanStyles = React.memo(function SudanStyles() {
+  return <style>{CSS_STYLES}</style>;
+});
+
+// ============================================================================
+// Isolated Countdown Timer (1s tick only re-renders these 4 digits, not form!)
+// ============================================================================
+const CountdownTimer = React.memo(function CountdownTimer() {
+  const [countdown, setCountdown] = useState({
+    days: 0,
+    hours: 0,
+    minutes: 0,
+    seconds: 0,
+    started: false,
+  });
+
+  useEffect(() => {
+    const target = new Date(EVENT_DATE_ISO).getTime();
+    const update = () => {
+      const diff = target - Date.now();
+      if (diff <= 0) {
+        setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0, started: true });
+        return;
+      }
+      setCountdown({
+        days: Math.floor(diff / (1000 * 60 * 60 * 24)),
+        hours: Math.floor((diff / (1000 * 60 * 60)) % 24),
+        minutes: Math.floor((diff / (1000 * 60)) % 60),
+        seconds: Math.floor((diff / 1000) % 60),
+        started: false,
+      });
+    };
+    update();
+    const iv = setInterval(update, 1000);
+    return () => clearInterval(iv);
+  }, []);
+
+  if (countdown.started) {
+    return <div className="sdn-live-now-badge">🎉 انطلقت الفعالية — مرحباً بكم!</div>;
+  }
+
+  return (
+    <div className="sdn-countdown" aria-label="العد التنازلي للفعالية">
+      <div className="sdn-cd-box">
+        <strong>{countdown.days}</strong>
+        <span>يوم</span>
+      </div>
+      <div className="sdn-cd-box">
+        <strong>{String(countdown.hours).padStart(2, "0")}</strong>
+        <span>ساعة</span>
+      </div>
+      <div className="sdn-cd-box">
+        <strong>{String(countdown.minutes).padStart(2, "0")}</strong>
+        <span>دقيقة</span>
+      </div>
+      <div className="sdn-cd-box">
+        <strong>{String(countdown.seconds).padStart(2, "0")}</strong>
+        <span>ثانية</span>
+      </div>
+    </div>
+  );
+});
+
+// ============================================================================
+// Rock-Solid Touch & Keyboard Number Stepper (Supports Unlimited Admin & Cap 5)
+// ============================================================================
+function NumberStepper({
+  id,
+  label,
+  value,
+  onChange,
+  min = 0,
+  max = null,
+  limitBadge = "",
+  incAriaLabel = "زيادة",
+  decAriaLabel = "تقليل",
+}) {
+  const safeVal = clampCount(value, min, max);
+  const [draft, setDraft] = useState(String(safeVal));
+
+  useEffect(() => {
+    setDraft(String(safeVal));
+  }, [safeVal]);
+
+  const atMin = safeVal <= min;
+  const atMax = max !== null && safeVal >= max;
+
+  const handleInc = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onChange((prev) => {
+      const cur = clampCount(prev, min, max);
+      return max !== null ? Math.min(max, cur + 1) : cur + 1;
+    });
+  };
+
+  const handleDec = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onChange((prev) => {
+      const cur = clampCount(prev, min, max);
+      return Math.max(min, cur - 1);
+    });
+  };
+
+  const handleInputChange = (e) => {
+    const cleaned = normalizeArabicDigits(e.target.value).replace(/[^0-9]/g, "");
+    setDraft(cleaned);
+    if (cleaned === "") return;
+    const num = parseInt(cleaned, 10);
+    if (!Number.isFinite(num)) return;
+    if (max !== null && num > max) {
+      onChange(max);
+      setDraft(String(max));
+    } else if (num >= min) {
+      onChange(num);
+    }
+  };
+
+  const handleInputBlur = () => {
+    const finalVal = clampCount(draft === "" ? min : draft, min, max);
+    onChange(finalVal);
+    setDraft(String(finalVal));
+  };
+
+  return (
+    <div className="sdn-counter-box">
+      <div className="sdn-counter-head">
+        <label htmlFor={id}>{label}</label>
+        {limitBadge && (
+          <span
+            className={`sdn-limit-chip ${
+              max === null ? "sdn-limit-open" : "sdn-limit-cap"
+            }`}
+          >
+            {limitBadge}
+          </span>
+        )}
+      </div>
+      <div className="sdn-stepper">
+        <button
+          type="button"
+          onClick={handleInc}
+          disabled={atMax}
+          className="sdn-step-btn sdn-step-inc"
+          aria-label={incAriaLabel}
+          title={atMax ? `الحد الأقصى ${max}` : incAriaLabel}
+        >
+          +
+        </button>
+        <input
+          id={id}
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          value={draft}
+          onChange={handleInputChange}
+          onBlur={handleInputBlur}
+          onFocus={(e) => e.target.select()}
+          className="sdn-step-input"
+          aria-label={label}
+        />
+        <button
+          type="button"
+          onClick={handleDec}
+          disabled={atMin}
+          className="sdn-step-btn sdn-step-dec"
+          aria-label={decAriaLabel}
+          title={decAriaLabel}
+        >
+          −
+        </button>
+      </div>
+      {atMax && max !== null && (
+        <span className="sdn-counter-max-note">
+          الحد الأقصى {max} (لإضافة أكثر تواصل مع الأدمن)
+        </span>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
 // Main Component: SudanOpenDay
 // ============================================================================
 export default function SudanOpenDay() {
@@ -702,7 +933,10 @@ export default function SudanOpenDay() {
     )
   );
 
-  const [syncState, setSyncState] = useState("جاري المزامنة...");
+  const [syncState, setSyncState] = useState("جاري الاتصال اللحظي...");
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState("");
+  const [isSyncingNow, setIsSyncingNow] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Registration Form State
@@ -743,16 +977,11 @@ export default function SudanOpenDay() {
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [toast, setToast] = useState(null);
 
-  const [countdown, setCountdown] = useState({
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    seconds: 0,
-    started: false,
-  });
-
   const archiveBaseRef = useRef({ registrations: [], lastNumber: 0, deletedIds: [] });
   const liveEventsRef = useRef([]);
+  const recomputeSeqRef = useRef(0);
+  const bcRef = useRef(null);
+  const retryTimerRef = useRef(null);
   const [lastAssignedNum, setLastAssignedNum] = useState(0);
 
   const showToast = (msg, type = "success") => {
@@ -765,36 +994,50 @@ export default function SudanOpenDay() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Countdown ticker
+  // If admin locks out, keep regular user form values within [1..5] and [0..5]
   useEffect(() => {
-    const target = new Date(EVENT_DATE_ISO).getTime();
-    const update = () => {
-      const diff = target - Date.now();
-      if (diff <= 0) {
-        setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0, started: true });
-        return;
+    if (!isAdmin) {
+      setAdultsInput((v) => clampCount(v, 1, REGULAR_MAX_ADULTS));
+      setChildrenInput((v) => clampCount(v, 0, REGULAR_MAX_CHILDREN));
+    }
+  }, [isAdmin]);
+
+  const markSyncedNow = (label = "متصل ومزامن لحظياً ⚡") => {
+    setSyncState(label);
+    try {
+      setLastSyncTime(
+        new Date().toLocaleTimeString("ar-EG", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        })
+      );
+    } catch {
+      // ignore
+    }
+  };
+
+  const broadcastEvent = (ev) => {
+    try {
+      if (bcRef.current) {
+        bcRef.current.postMessage({ type: "event", ev });
       }
-      setCountdown({
-        days: Math.floor(diff / (1000 * 60 * 60 * 24)),
-        hours: Math.floor((diff / (1000 * 60 * 60)) % 24),
-        minutes: Math.floor((diff / (1000 * 60)) % 60),
-        seconds: Math.floor((diff / 1000) % 60),
-        started: false,
-      });
-    };
-    update();
-    const iv = setInterval(update, 1000);
-    return () => clearInterval(iv);
-  }, []);
+    } catch {
+      // ignore
+    }
+  };
 
   // Recompute merged state from archive + live cloud + local 24h journal + pending queue
+  // Uses monotonic sequence guard so older async runs NEVER overwrite newer state
   const recomputeState = async () => {
+    const seq = ++recomputeSeqRef.current;
     const combinedEvents = [
       ...liveEventsRef.current,
       ...recentLocalOpsRef.current,
       ...pendingOpsRef.current,
     ];
     const reduced = await reduceEventLog(archiveBaseRef.current, combinedEvents);
+    if (seq !== recomputeSeqRef.current) return reduced.registrations;
     setRegistrations(reduced.registrations);
     setLastAssignedNum(reduced.lastNumber);
     try {
@@ -805,22 +1048,33 @@ export default function SudanOpenDay() {
     return reduced.registrations;
   };
 
+  const schedulePendingRetry = () => {
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = setTimeout(() => {
+      retryTimerRef.current = null;
+      if (pendingOpsRef.current.length > 0) {
+        flushPendingOps();
+      }
+    }, 2500);
+  };
+
   // Publish event to ntfy.sh + persist immediately in 24h local journal so refresh NEVER loses it
   const publishEvent = async (ev) => {
-    // 1. Save immediately in local recent journal + pending queue
-    recentLocalOpsRef.current = [...recentLocalOpsRef.current, ev].filter(
+    // 1. Save immediately in local recent journal + pending queue + broadcast to other tabs
+    recentLocalOpsRef.current = mergeEventArrays(recentLocalOpsRef.current, [ev]).filter(
       (item) => Date.now() - (item.ts || 0) < 24 * 60 * 60 * 1000
     );
-    pendingOpsRef.current = [...pendingOpsRef.current, ev];
+    pendingOpsRef.current = mergeEventArrays(pendingOpsRef.current, [ev]);
     try {
       localStorage.setItem(RECENT_OPS_KEY, JSON.stringify(recentLocalOpsRef.current));
       localStorage.setItem(PENDING_OPS_KEY, JSON.stringify(pendingOpsRef.current));
     } catch {
       // ignore
     }
+    broadcastEvent(ev);
     await recomputeState();
 
-    // 2. Push to real-time cloud channel
+    // 2. Push immediately to real-time cloud channel
     try {
       const res = await fetch(NTFY_BASE_URL, {
         method: "POST",
@@ -828,9 +1082,9 @@ export default function SudanOpenDay() {
         body: JSON.stringify(ev),
       });
       if (res.ok) {
-        liveEventsRef.current = [...liveEventsRef.current, ev];
+        liveEventsRef.current = mergeEventArrays(liveEventsRef.current, [ev]);
         pendingOpsRef.current = pendingOpsRef.current.filter(
-          (p) => !(p.id === ev.id && p.op === ev.op && p.ts === ev.ts)
+          (p) => eventKey(p) !== eventKey(ev)
         );
         try {
           localStorage.setItem(
@@ -840,12 +1094,15 @@ export default function SudanOpenDay() {
         } catch {
           // ignore
         }
-        setSyncState("متصل ومزامن لحظياً ✓");
+        setLiveConnected(true);
+        markSyncedNow("متصل ومزامن لحظياً ⚡");
         return true;
       }
     } catch {
-      setSyncState("محفوظ محلياً (سيُزامن تلقائياً عند عودة الإنترنت)");
+      // retry automatically
     }
+    setSyncState("محفوظ محلياً (جاري إعادة المزامنة...)");
+    schedulePendingRetry();
     return false;
   };
 
@@ -853,6 +1110,7 @@ export default function SudanOpenDay() {
     if (!pendingOpsRef.current.length) return;
     const queue = [...pendingOpsRef.current];
     const remaining = [];
+    let pushedAny = false;
     for (const ev of queue) {
       try {
         const res = await fetch(NTFY_BASE_URL, {
@@ -861,7 +1119,8 @@ export default function SudanOpenDay() {
           body: JSON.stringify(ev),
         });
         if (res.ok) {
-          liveEventsRef.current = [...liveEventsRef.current, ev];
+          liveEventsRef.current = mergeEventArrays(liveEventsRef.current, [ev]);
+          pushedAny = true;
         } else {
           remaining.push(ev);
         }
@@ -875,16 +1134,33 @@ export default function SudanOpenDay() {
     } catch {
       // ignore
     }
+    if (pushedAny) {
+      await recomputeState();
+      setLiveConnected(true);
+      markSyncedNow("متصل ومزامن لحظياً ⚡");
+    }
+    if (remaining.length > 0) {
+      schedulePendingRetry();
+    }
   };
 
   // Pull permanent relative archive (./data/registrations.json) + real-time cloud events
-  const syncFromCloud = async (includeArchive = true) => {
+  const syncFromCloud = async (includeArchive = true, timeoutMs = 0) => {
+    setIsSyncingNow(true);
+    let controller = null;
+    let timeoutId = null;
+    if (timeoutMs > 0 && typeof AbortController !== "undefined") {
+      controller = new AbortController();
+      timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    }
+    const fetchOpts = controller
+      ? { cache: "no-store", signal: controller.signal }
+      : { cache: "no-store" };
+
     try {
       if (includeArchive) {
         try {
-          const rArchive = await fetch(`${ARCHIVE_REL_URL}?t=${Date.now()}`, {
-            cache: "no-store",
-          });
+          const rArchive = await fetch(`${ARCHIVE_REL_URL}?t=${Date.now()}`, fetchOpts);
           if (rArchive.ok) {
             const fetched = await rArchive.json();
             if (fetched && Array.isArray(fetched.registrations)) {
@@ -902,9 +1178,7 @@ export default function SudanOpenDay() {
         }
       }
 
-      const rLive = await fetch(`${NTFY_BASE_URL}/json?poll=1&since=all`, {
-        cache: "no-store",
-      });
+      const rLive = await fetch(`${NTFY_BASE_URL}/json?poll=1&since=all`, fetchOpts);
       if (rLive.ok) {
         const ndjson = await rLive.text();
         const parsed = [];
@@ -920,27 +1194,52 @@ export default function SudanOpenDay() {
             // ignore malformed
           }
         }
-        liveEventsRef.current = parsed;
+        // Merge (never wipe events just received over SSE or posted locally)
+        liveEventsRef.current = mergeEventArrays(liveEventsRef.current, parsed);
       }
 
       await flushPendingOps();
       await recomputeState();
-      setSyncState("متصل ومزامن لحظياً ✓");
+      setLiveConnected(true);
+      markSyncedNow("متصل ومزامن لحظياً ⚡");
     } catch {
       await recomputeState();
       setSyncState("وضع محلي (سيتم التزامن تلقائياً)");
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      setIsSyncingNow(false);
     }
   };
 
-  // Initial sync + real-time EventSource stream + periodic safety polling
+  // Initial sync + auto-reconnecting real-time SSE stream + visibility/focus/BroadcastChannel sync
   useEffect(() => {
     let active = true;
-    syncFromCloud(true);
-
     let es = null;
-    if (typeof EventSource !== "undefined") {
+    let reconnectTimer = null;
+    let hasConnectedOnce = false;
+
+    const connectSSE = () => {
+      if (!active || typeof EventSource === "undefined") return;
+      if (es) {
+        try {
+          es.close();
+        } catch {
+          // ignore
+        }
+        es = null;
+      }
       try {
         es = new EventSource(`${NTFY_BASE_URL}/sse`);
+        es.onopen = () => {
+          if (!active) return;
+          setLiveConnected(true);
+          markSyncedNow("متصل ومزامن لحظياً ⚡");
+          if (hasConnectedOnce) {
+            // Catch up immediately on any events missed while disconnected
+            syncFromCloud(false);
+          }
+          hasConnectedOnce = true;
+        };
         es.onmessage = async (msg) => {
           if (!active) return;
           try {
@@ -948,51 +1247,131 @@ export default function SudanOpenDay() {
             if (wrapper.event === "message" && wrapper.message) {
               const ev = JSON.parse(wrapper.message);
               if (ev && ev.op && ev.id) {
-                const exists = liveEventsRef.current.some(
-                  (x) => x.id === ev.id && x.op === ev.op && x.ts === ev.ts
-                );
+                const k = eventKey(ev);
+                const exists = liveEventsRef.current.some((x) => eventKey(x) === k);
                 if (!exists) {
-                  liveEventsRef.current = [...liveEventsRef.current, ev];
+                  liveEventsRef.current = mergeEventArrays(liveEventsRef.current, [ev]);
+                  broadcastEvent(ev);
                   await recomputeState();
                 }
+                setLiveConnected(true);
+                markSyncedNow("متصل ومزامن لحظياً ⚡");
               }
             }
           } catch {
             // ignore
           }
         };
+        es.onerror = () => {
+          if (!active) return;
+          setLiveConnected(false);
+          setSyncState("جاري إعادة الاتصال اللحظي...");
+          if (es) {
+            try {
+              es.close();
+            } catch {
+              // ignore
+            }
+            es = null;
+          }
+          if (!reconnectTimer) {
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              if (active) {
+                connectSSE();
+                syncFromCloud(false);
+              }
+            }, 3000);
+          }
+        };
       } catch {
         // fallback to interval polling
       }
+    };
+
+    // Instant same-device cross-tab synchronization via BroadcastChannel
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        const bc = new BroadcastChannel(SYNC_CHANNEL_NAME);
+        bcRef.current = bc;
+        bc.onmessage = async (e) => {
+          if (!active) return;
+          const ev = e.data?.ev;
+          if (ev && ev.op && ev.id) {
+            liveEventsRef.current = mergeEventArrays(liveEventsRef.current, [ev]);
+            await recomputeState();
+            markSyncedNow("متصل ومزامن لحظياً ⚡");
+          }
+        };
+      } catch {
+        // ignore
+      }
     }
 
-    const onOnline = () => syncFromCloud(true);
+    syncFromCloud(true);
+    connectSSE();
+
+    const wakeAndSync = () => {
+      if (!active) return;
+      if (!es || es.readyState === 2) {
+        connectSSE();
+      }
+      syncFromCloud(false);
+    };
+
+    const onOnline = () => {
+      if (!active) return;
+      connectSSE();
+      syncFromCloud(true);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        wakeAndSync();
+      }
+    };
+    const onFocus = () => wakeAndSync();
     const onStorage = (e) => {
-      if (e.key === RECENT_OPS_KEY || e.key === STORAGE_KEY) {
+      if (e.key === RECENT_OPS_KEY || e.key === STORAGE_KEY || e.key === PENDING_OPS_KEY) {
         recentLocalOpsRef.current = safeLoadJSON(RECENT_OPS_KEY, []);
+        pendingOpsRef.current = safeLoadJSON(PENDING_OPS_KEY, []);
         recomputeState();
       }
     };
+
     window.addEventListener("online", onOnline);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("storage", onStorage);
+    document.addEventListener("visibilitychange", onVisibility);
 
     const pollIv = setInterval(() => {
       if (active && document.visibilityState !== "hidden") {
         syncFromCloud(false);
       }
-    }, 10000);
+    }, 8000);
 
     const archiveIv = setInterval(() => {
       if (active && document.visibilityState !== "hidden") {
         syncFromCloud(true);
       }
-    }, 120000);
+    }, 90000);
 
     return () => {
       active = false;
       if (es) es.close();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      if (bcRef.current) {
+        try {
+          bcRef.current.close();
+        } catch {
+          // ignore
+        }
+        bcRef.current = null;
+      }
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("storage", onStorage);
+      document.removeEventListener("visibilitychange", onVisibility);
       clearInterval(pollIv);
       clearInterval(archiveIv);
     };
@@ -1168,10 +1547,14 @@ export default function SudanOpenDay() {
 
     setIsSubmitting(true);
     try {
-      await syncFromCloud(false);
+      // Quick pre-sync (capped at 3.5s so slow networks never stall registration)
+      await syncFromCloud(false, 3500);
 
-      const adults = Math.max(1, Math.min(30, parseInt(adultsInput, 10) || 1));
-      const children = Math.max(0, Math.min(30, parseInt(childrenInput, 10) || 0));
+      const isAdminSubmit = Boolean(isAdmin && adminCreds?.adminToken);
+      const maxAdults = isAdminSubmit ? null : REGULAR_MAX_ADULTS;
+      const maxChildren = isAdminSubmit ? null : REGULAR_MAX_CHILDREN;
+      const adults = clampCount(adultsInput, 1, maxAdults);
+      const children = clampCount(childrenInput, 0, maxChildren);
       const comment = commentInput.trim();
       const id = `sdn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const enc = await encryptPrivateFields(cleanName, comment);
@@ -1184,17 +1567,26 @@ export default function SudanOpenDay() {
         children,
         hasComment: Boolean(comment),
         ts: Date.now(),
+        ...(isAdminSubmit ? { at: adminCreds.adminToken } : {}),
       };
 
-      setMyLocalReg({ id, name: cleanName, comment });
+      if (!isAdminSubmit) {
+        setMyLocalReg({ id, name: cleanName, comment });
+      }
       await publishEvent(ev);
 
       setNameInput("");
       setAdultsInput(1);
       setChildrenInput(0);
       setCommentInput("");
-      setJustConfirmed(true);
-      showToast("تم تأكيد حضورك وحفظه ومزامنته بنجاح! 🇸🇩");
+      if (!isAdminSubmit) {
+        setJustConfirmed(true);
+      }
+      showToast(
+        isAdminSubmit
+          ? "تمت إضافة التسجيل بنجاح ومزامنته لحظياً (صلاحية الأدمن المفتوحة) ✓"
+          : "تم تأكيد حضورك وحفظه ومزامنته لحظياً بنجاح! 🇸🇩"
+      );
     } catch {
       setFormError("يرجى فتح الرابط عبر المتصفح (HTTPS) لإتمام التسجيل المشفّر.");
     } finally {
@@ -1279,8 +1671,8 @@ export default function SudanOpenDay() {
       op: "edit",
       id: editingReg.id,
       enc,
-      adults: Math.max(1, parseInt(editAdults, 10) || 1),
-      children: Math.max(0, parseInt(editChildren, 10) || 0),
+      adults: clampCount(editAdults, 1, null),
+      children: clampCount(editChildren, 0, null),
       hasComment: Boolean(editComment.trim()),
       ts: Date.now(),
       at: adminCreds.adminToken,
@@ -1319,8 +1711,8 @@ export default function SudanOpenDay() {
       op: "add",
       id,
       enc,
-      adults: Math.max(1, parseInt(manualAdults, 10) || 1),
-      children: Math.max(0, parseInt(manualChildren, 10) || 0),
+      adults: clampCount(manualAdults, 1, null),
+      children: clampCount(manualChildren, 0, null),
       hasComment: Boolean(manualComment.trim()),
       present: manualPresent,
       checkedInAt: manualPresent ? new Date().toISOString() : null,
@@ -1465,7 +1857,7 @@ export default function SudanOpenDay() {
 
   return (
     <div dir="rtl" className="sdn-root">
-      <style>{CSS_STYLES}</style>
+      <SudanStyles />
 
       {/* Top Sudan Flag Tricolor Ribbon */}
       <div className="sdn-top-ribbon" aria-hidden="true">
@@ -1526,29 +1918,8 @@ export default function SudanOpenDay() {
 
           <p className="sdn-tagline">يوم يجمعنا كلّنا... أهلاً وأحباباً</p>
 
-          {/* Countdown Timer */}
-          {!countdown.started ? (
-            <div className="sdn-countdown" aria-label="العد التنازلي للفعالية">
-              <div className="sdn-cd-box">
-                <strong>{countdown.days}</strong>
-                <span>يوم</span>
-              </div>
-              <div className="sdn-cd-box">
-                <strong>{String(countdown.hours).padStart(2, "0")}</strong>
-                <span>ساعة</span>
-              </div>
-              <div className="sdn-cd-box">
-                <strong>{String(countdown.minutes).padStart(2, "0")}</strong>
-                <span>دقيقة</span>
-              </div>
-              <div className="sdn-cd-box">
-                <strong>{String(countdown.seconds).padStart(2, "0")}</strong>
-                <span>ثانية</span>
-              </div>
-            </div>
-          ) : (
-            <div className="sdn-live-now-badge">🎉 انطلقت الفعالية — مرحباً بكم!</div>
-          )}
+          {/* Isolated Countdown Timer (ticks every second without re-rendering the form) */}
+          <CountdownTimer />
 
           {/* Quick Jump + Native Share Page Button */}
           <div className="sdn-hero-actions">
@@ -1699,6 +2070,17 @@ export default function SudanOpenDay() {
                       <WhatsAppIcon size={24} />
                     </a>
                   </div>
+                  {isAdmin && (
+                    <div className="sdn-admin-ticket-add">
+                      <button
+                        type="button"
+                        onClick={() => setShowAddModal(true)}
+                        className="sdn-btn sdn-btn-sm sdn-btn-green"
+                      >
+                        ➕ إضافة تسجيل جديد (مفتوح للأدمن بدون حد)
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1723,51 +2105,29 @@ export default function SudanOpenDay() {
                 </div>
 
                 <div className="sdn-counters-row">
-                  <div className="sdn-counter-box">
-                    <label>عدد البالغين (بما فيهم أنت)</label>
-                    <div className="sdn-stepper">
-                      <button
-                        type="button"
-                        onClick={() => setAdultsInput((v) => Math.max(1, v - 1))}
-                        className="sdn-step-btn"
-                        aria-label="تقليل عدد البالغين"
-                      >
-                        −
-                      </button>
-                      <span className="sdn-step-val">{adultsInput}</span>
-                      <button
-                        type="button"
-                        onClick={() => setAdultsInput((v) => Math.min(30, v + 1))}
-                        className="sdn-step-btn"
-                        aria-label="زيادة عدد البالغين"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
+                  <NumberStepper
+                    id="sdn-adults-input"
+                    label="عدد البالغين (الأسر / الكبار)"
+                    value={adultsInput}
+                    onChange={setAdultsInput}
+                    min={1}
+                    max={isAdmin ? null : REGULAR_MAX_ADULTS}
+                    limitBadge={isAdmin ? "🔓 مفتوح للأدمن" : `حتى ${REGULAR_MAX_ADULTS}`}
+                    incAriaLabel="زيادة عدد البالغين"
+                    decAriaLabel="تقليل عدد البالغين"
+                  />
 
-                  <div className="sdn-counter-box">
-                    <label>عدد الأطفال</label>
-                    <div className="sdn-stepper">
-                      <button
-                        type="button"
-                        onClick={() => setChildrenInput((v) => Math.max(0, v - 1))}
-                        className="sdn-step-btn"
-                        aria-label="تقليل عدد الأطفال"
-                      >
-                        −
-                      </button>
-                      <span className="sdn-step-val">{childrenInput}</span>
-                      <button
-                        type="button"
-                        onClick={() => setChildrenInput((v) => Math.min(30, v + 1))}
-                        className="sdn-step-btn"
-                        aria-label="زيادة عدد الأطفال"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
+                  <NumberStepper
+                    id="sdn-children-input"
+                    label="عدد الأطفال"
+                    value={childrenInput}
+                    onChange={setChildrenInput}
+                    min={0}
+                    max={isAdmin ? null : REGULAR_MAX_CHILDREN}
+                    limitBadge={isAdmin ? "🔓 مفتوح للأدمن" : `حتى ${REGULAR_MAX_CHILDREN}`}
+                    incAriaLabel="زيادة عدد الأطفال"
+                    decAriaLabel="تقليل عدد الأطفال"
+                  />
                 </div>
 
                 <div className="sdn-family-preview">
@@ -2136,10 +2496,29 @@ export default function SudanOpenDay() {
           <div className="sdn-summary-panel sdn-summary-compact">
             <div className="sdn-summary-head">
               <div className="sdn-summary-title-group">
-                <span className="sdn-live-dot" aria-hidden="true" />
+                <span
+                  className={`sdn-live-dot ${liveConnected ? "" : "sdn-live-dot-warn"}`}
+                  aria-hidden="true"
+                />
                 <h2>الإجمالي المباشر للمؤكدين والحضور</h2>
               </div>
-              <span className="sdn-sync-badge">{syncState}</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await syncFromCloud(true);
+                  showToast("تمت المزامنة اللحظية بنجاح ⚡");
+                }}
+                disabled={isSyncingNow}
+                className={`sdn-sync-badge sdn-sync-btn ${
+                  liveConnected ? "" : "sdn-sync-badge-warn"
+                }`}
+                title="اضغط للتحديث والمزامنة الفورية"
+              >
+                <span>{isSyncingNow ? "⏳ جاري المزامنة..." : syncState}</span>
+                {lastSyncTime && !isSyncingNow && (
+                  <span className="sdn-sync-time"> • {lastSyncTime}</span>
+                )}
+              </button>
             </div>
 
             {/* Compact 4-stat bar for total registrations */}
@@ -2327,28 +2706,28 @@ export default function SudanOpenDay() {
                 />
               </div>
               <div className="sdn-counters-row">
-                <div className="sdn-field">
-                  <label>البالغين</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={30}
-                    value={editAdults}
-                    onChange={(e) => setEditAdults(Number(e.target.value))}
-                    className="sdn-input"
-                  />
-                </div>
-                <div className="sdn-field">
-                  <label>الأطفال</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={editChildren}
-                    onChange={(e) => setEditChildren(Number(e.target.value))}
-                    className="sdn-input"
-                  />
-                </div>
+                <NumberStepper
+                  id="sdn-edit-adults"
+                  label="البالغين"
+                  value={editAdults}
+                  onChange={setEditAdults}
+                  min={1}
+                  max={null}
+                  limitBadge="🔓 مفتوح"
+                  incAriaLabel="زيادة عدد البالغين"
+                  decAriaLabel="تقليل عدد البالغين"
+                />
+                <NumberStepper
+                  id="sdn-edit-children"
+                  label="الأطفال"
+                  value={editChildren}
+                  onChange={setEditChildren}
+                  min={0}
+                  max={null}
+                  limitBadge="🔓 مفتوح"
+                  incAriaLabel="زيادة عدد الأطفال"
+                  decAriaLabel="تقليل عدد الأطفال"
+                />
               </div>
               <div className="sdn-field">
                 <label>التعليق الخاص (للأدمن)</label>
@@ -2410,28 +2789,28 @@ export default function SudanOpenDay() {
                 />
               </div>
               <div className="sdn-counters-row">
-                <div className="sdn-field">
-                  <label>البالغين</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={30}
-                    value={manualAdults}
-                    onChange={(e) => setManualAdults(Number(e.target.value))}
-                    className="sdn-input"
-                  />
-                </div>
-                <div className="sdn-field">
-                  <label>الأطفال</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={manualChildren}
-                    onChange={(e) => setManualChildren(Number(e.target.value))}
-                    className="sdn-input"
-                  />
-                </div>
+                <NumberStepper
+                  id="sdn-manual-adults"
+                  label="البالغين"
+                  value={manualAdults}
+                  onChange={setManualAdults}
+                  min={1}
+                  max={null}
+                  limitBadge="🔓 مفتوح"
+                  incAriaLabel="زيادة عدد البالغين"
+                  decAriaLabel="تقليل عدد البالغين"
+                />
+                <NumberStepper
+                  id="sdn-manual-children"
+                  label="الأطفال"
+                  value={manualChildren}
+                  onChange={setManualChildren}
+                  min={0}
+                  max={null}
+                  limitBadge="🔓 مفتوح"
+                  incAriaLabel="زيادة عدد الأطفال"
+                  decAriaLabel="تقليل عدد الأطفال"
+                />
               </div>
               <div className="sdn-field">
                 <label>ملاحظة (اختياري)</label>
@@ -2982,31 +3361,113 @@ const CSS_STYLES = `
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
-.sdn-counter-box label { font-size: 0.88rem; font-weight: 800; color: #334155; text-align: center; }
-.sdn-stepper { display: flex; align-items: center; gap: 16px; }
-
-.sdn-step-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  border: none;
-  background: #18181B;
-  color: #FFFFFF;
-  font-size: 1.35rem;
-  font-weight: 900;
-  cursor: pointer;
+.sdn-counter-head {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.12s ease, transform 0.12s ease;
+  gap: 6px;
+  flex-wrap: wrap;
 }
-.sdn-step-btn:hover { background: var(--green); }
-.sdn-step-btn:active { transform: scale(0.95); }
 
-.sdn-step-val { min-width: 34px; text-align: center; font-size: 1.4rem; font-weight: 900; color: var(--text); }
+.sdn-counter-box label { font-size: 0.88rem; font-weight: 800; color: #334155; text-align: center; }
+
+.sdn-limit-chip {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+.sdn-limit-cap {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FDE68A;
+}
+.sdn-limit-open {
+  background: #DCFCE7;
+  color: #166534;
+  border: 1px solid #86EFAC;
+}
+
+.sdn-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.sdn-step-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  border: none;
+  color: #FFFFFF;
+  font-size: 1.5rem;
+  line-height: 1;
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.1s ease, filter 0.12s ease, opacity 0.12s ease;
+}
+.sdn-step-inc {
+  background: linear-gradient(135deg, #007229, #059669);
+  box-shadow: 0 4px 10px rgba(0, 114, 41, 0.28);
+}
+.sdn-step-dec {
+  background: #18181B;
+  box-shadow: 0 4px 10px rgba(24, 24, 27, 0.2);
+}
+.sdn-step-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.sdn-step-btn:active:not(:disabled) { transform: scale(0.93); }
+.sdn-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.sdn-step-input {
+  width: 68px;
+  height: 46px;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 12px;
+  background: #FFFFFF;
+  text-align: center;
+  font-family: inherit;
+  font-size: 1.35rem;
+  font-weight: 900;
+  color: var(--text);
+  padding: 0 6px;
+}
+.sdn-step-input:focus {
+  outline: none;
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(0, 114, 41, 0.15);
+}
+
+.sdn-counter-max-note {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #B45309;
+  text-align: center;
+}
+
+.sdn-admin-ticket-add {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #86EFAC;
+  display: flex;
+  justify-content: center;
+}
 
 .sdn-family-preview {
   display: flex;
@@ -3445,15 +3906,40 @@ const CSS_STYLES = `
   box-shadow: 0 0 8px #22C55E;
   animation: sdnPulseDot 1.6s infinite;
 }
+.sdn-live-dot-warn {
+  background: #F59E0B;
+  box-shadow: 0 0 8px #F59E0B;
+}
 
 .sdn-sync-badge {
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   font-weight: 800;
   background: rgba(34, 197, 94, 0.16);
   color: #86EFAC;
   border: 1px solid rgba(34, 197, 94, 0.4);
-  padding: 2px 9px;
+  padding: 4px 11px;
   border-radius: 999px;
+  font-family: inherit;
+}
+.sdn-sync-btn {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+.sdn-sync-btn:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.28);
+  transform: translateY(-1px);
+}
+.sdn-sync-badge-warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #FDE68A;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.sdn-sync-time {
+  opacity: 0.85;
+  font-weight: 700;
 }
 
 .sdn-summary-grid-compact {
