@@ -87,6 +87,8 @@ jobs:
                     hasComment: Boolean(ev.hasComment),
                     present: Boolean(ev.present && isAdminOp),
                     checkedInAt: ev.present && isAdminOp ? (ev.checkedInAt || new Date(ev.ts || Date.now()).toISOString()) : null,
+                    eventPresent: Boolean(ev.eventPresent && isAdminOp),
+                    eventCheckedInAt: ev.eventPresent && isAdminOp ? (ev.eventCheckedInAt || new Date(ev.ts || Date.now()).toISOString()) : null,
                     createdAt: new Date(ev.ts || Date.now()).toISOString(),
                   });
                 }
@@ -95,6 +97,12 @@ jobs:
                 if (ex) {
                   ex.present = Boolean(ev.present);
                   ex.checkedInAt = ev.present ? (ev.checkedInAt || new Date(ev.ts || Date.now()).toISOString()) : null;
+                }
+              } else if (ev.op === "event_checkin" && isAdminOp) {
+                const ex = map.get(ev.id);
+                if (ex) {
+                  ex.eventPresent = Boolean(ev.eventPresent);
+                  ex.eventCheckedInAt = ev.eventPresent ? (ev.eventCheckedInAt || new Date(ev.ts || Date.now()).toISOString()) : null;
                 }
               } else if (ev.op === "edit" && isAdminOp) {
                 const ex = map.get(ev.id);

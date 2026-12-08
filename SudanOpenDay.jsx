@@ -232,6 +232,11 @@ async function reduceEventLog(archiveObj, events) {
             ev.present && validTokens.has(ev.at)
               ? ev.checkedInAt || new Date(ev.ts || Date.now()).toISOString()
               : null,
+          eventPresent: Boolean(ev.eventPresent && validTokens.has(ev.at)),
+          eventCheckedInAt:
+            ev.eventPresent && validTokens.has(ev.at)
+              ? ev.eventCheckedInAt || new Date(ev.ts || Date.now()).toISOString()
+              : null,
           createdAt: new Date(ev.ts || Date.now()).toISOString(),
         });
       }
@@ -241,6 +246,14 @@ async function reduceEventLog(archiveObj, events) {
         existing.present = Boolean(ev.present);
         existing.checkedInAt = ev.present
           ? ev.checkedInAt || new Date(ev.ts || Date.now()).toISOString()
+          : null;
+      }
+    } else if (ev.op === "event_checkin" && validTokens.has(ev.at)) {
+      const existing = map.get(ev.id);
+      if (existing) {
+        existing.eventPresent = Boolean(ev.eventPresent);
+        existing.eventCheckedInAt = ev.eventPresent
+          ? ev.eventCheckedInAt || new Date(ev.ts || Date.now()).toISOString()
           : null;
       }
     } else if (ev.op === "edit" && validTokens.has(ev.at)) {
@@ -1058,6 +1071,9 @@ export default function SudanOpenDay() {
     let presentGroups = 0;
     let presentAdults = 0;
     let presentChildren = 0;
+    let eventPresentGroups = 0;
+    let eventPresentAdults = 0;
+    let eventPresentChildren = 0;
     let withComments = 0;
 
     for (const r of registrations) {
@@ -1071,6 +1087,11 @@ export default function SudanOpenDay() {
         presentAdults += a;
         presentChildren += c;
       }
+      if (r.eventPresent) {
+        eventPresentGroups += 1;
+        eventPresentAdults += a;
+        eventPresentChildren += c;
+      }
     }
 
     const totalGroups = registrations.length;
@@ -1080,6 +1101,12 @@ export default function SudanOpenDay() {
     const absentPeople = totalPeople - presentPeople;
     const presentPercent =
       totalPeople > 0 ? Math.round((presentPeople / totalPeople) * 100) : 0;
+
+    const eventPresentPeople = eventPresentAdults + eventPresentChildren;
+    const eventAbsentGroups = totalGroups - eventPresentGroups;
+    const eventAbsentPeople = totalPeople - eventPresentPeople;
+    const eventPresentPercent =
+      totalPeople > 0 ? Math.round((eventPresentPeople / totalPeople) * 100) : 0;
 
     return {
       totalGroups,
@@ -1093,6 +1120,13 @@ export default function SudanOpenDay() {
       absentGroups,
       absentPeople,
       presentPercent,
+      eventPresentGroups,
+      eventPresentAdults,
+      eventPresentChildren,
+      eventPresentPeople,
+      eventAbsentGroups,
+      eventAbsentPeople,
+      eventPresentPercent,
       withComments,
     };
   }, [registrations]);
@@ -1103,6 +1137,8 @@ export default function SudanOpenDay() {
         const dec = getDecrypted(r);
         if (filterMode === "present" && !r.present) return false;
         if (filterMode === "absent" && r.present) return false;
+        if (filterMode === "event_present" && !r.eventPresent) return false;
+        if (filterMode === "event_absent" && r.eventPresent) return false;
         if (filterMode === "commented" && !(r.hasComment || dec.comment?.trim()))
           return false;
 
@@ -1208,6 +1244,20 @@ export default function SudanOpenDay() {
     await publishEvent(ev);
   };
 
+  const handleToggleEventPresent = async (reg) => {
+    if (!isAdmin || !adminCreds) return;
+    const nextEventPresent = !reg.eventPresent;
+    const ev = {
+      op: "event_checkin",
+      id: reg.id,
+      eventPresent: nextEventPresent,
+      eventCheckedInAt: nextEventPresent ? new Date().toISOString() : null,
+      ts: Date.now(),
+      at: adminCreds.adminToken,
+    };
+    await publishEvent(ev);
+  };
+
   const openEditModal = (reg) => {
     if (!isAdmin) return;
     const dec = getDecrypted(reg);
@@ -1274,6 +1324,8 @@ export default function SudanOpenDay() {
       hasComment: Boolean(manualComment.trim()),
       present: manualPresent,
       checkedInAt: manualPresent ? new Date().toISOString() : null,
+      eventPresent: manualPresent,
+      eventCheckedInAt: manualPresent ? new Date().toISOString() : null,
       ts: Date.now(),
       at: adminCreds.adminToken,
     };
@@ -1292,16 +1344,15 @@ export default function SudanOpenDay() {
       "🇸🇩 *تقرير حضور اليوم السوداني المفتوح - بيزنسون*",
       "📅 السبت 9 يناير 2027 | SALLE BATTANT",
       "━━━━━━━━━━━━━━━━━━",
-      `✅ إجمالي المؤكدين: ${stats.totalGroups} تسجيل (${stats.totalPeople} فرد)`,
-      `👥 بالغين: ${stats.totalAdults} | 🧒 أطفال: ${stats.totalChildren}`,
-      `🟢 الحاضرون فعلياً (كوش): ${stats.presentGroups} تسجيل (${stats.presentPeople} فرد)`,
-      `⏳ لم يحضروا بعد: ${stats.absentGroups} تسجيل (${stats.absentPeople} فرد)`,
-      `📊 نسبة الحضور: ${stats.presentPercent}%`,
+      `📝 إجمالي المسجلين: ${stats.totalGroups} تسجيل (${stats.totalPeople} فرد: ${stats.totalAdults} بالغ + ${stats.totalChildren} طفل)`,
+      `🔵 تأكيد حضور الاجتماع (كوش التأكيد): ${stats.presentGroups} تسجيل (${stats.presentPeople} فرد) — ${stats.presentPercent}%`,
+      `🟢 حضور يوم الفعالية (كوش يوم الفعالية): ${stats.eventPresentGroups} تسجيل (${stats.eventPresentPeople} فرد) — ${stats.eventPresentPercent}%`,
+      `⏳ غياب يوم الفعالية: ${stats.eventAbsentGroups} تسجيل (${stats.eventAbsentPeople} فرد)`,
       "━━━━━━━━━━━━━━━━━━",
-      "*قائمة المسجلين:*",
+      "*قائمة المسجلين (تأكيد | فعالية):*",
       ...registrations.map((r) => {
         const d = getDecrypted(r);
-        return `${r.present ? "✅" : "⬜"} #${r.number} - ${
+        return `${r.present ? "🔵" : "⬜"}${r.eventPresent ? "✅" : "⬜"} #${r.number} - ${
           d.name || "—"
         } (بالغين: ${r.adults}، أطفال: ${r.children})${
           d.comment ? ` — 📝 ${d.comment}` : ""
@@ -1326,8 +1377,10 @@ export default function SudanOpenDay() {
         adults: r.adults,
         children: r.children,
         comment: d.comment || "",
-        present: r.present,
+        meetingConfirmed: Boolean(r.present),
         checkedInAt: r.checkedInAt,
+        eventDayPresent: Boolean(r.eventPresent),
+        eventCheckedInAt: r.eventCheckedInAt,
         createdAt: r.createdAt,
       };
     });
@@ -1343,13 +1396,59 @@ export default function SudanOpenDay() {
     showToast("تم تنزيل نسخة احتياطية كاملة (JSON) 💾");
   };
 
-  // Dynamic current URL (never hardcodes personal site/username)
-  const currentShareUrl =
-    typeof window !== "undefined" && window.location.protocol.startsWith("http")
-      ? window.location.href.split("#")[0]
-      : "";
+  // Share the actual page itself (Web Share API with page URL / file, fallback to WhatsApp with URL)
+  const handleSharePage = async () => {
+    const isHttp =
+      typeof window !== "undefined" && window.location.protocol.startsWith("http");
+    const pageUrl = isHttp ? window.location.href.split("#")[0] : "";
+    const shareTitle = "اليوم السوداني المفتوح";
+    const shareText = `🇸🇩 اليوم السوداني المفتوح — الجمعية السودانية بمدينة بيزنسون (السبت 9 يناير 2027 | SALLE BATTANT) — اضغط على الرابط لتأكيد حضورك:`;
 
-  const shareInvitationMsg = `🇸🇩 *اليوم السوداني المفتوح — الجمعية السودانية بمدينة بيزنسون*\n✨ الدعوة عامة — يوم يجمعنا كلّنا... أهلاً وأحباباً ✨\n\n📅 *التاريخ:* السبت 9 يناير 2027 (09/01/2027)\n⏰ *الوقت:* من 12 ظهراً حتى 10 مساءً (12:00 - 22:00)\n📍 *المكان:* SALLE BATTANT — 48 rue Battant - Besançon\n\n👇 *لتأكيد حضورك وعدد أفراد عائلتك اضغط هنا:*\n${currentShareUrl}\n\nحبابكم عشرة 🇸🇩\nأمانة الإعلام بالجمعية السودانية بمدينة بيزنسون`;
+    // 1. Native Web Share API (shares the page URL card directly to WhatsApp/apps on Android & iOS)
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        if (pageUrl) {
+          await navigator.share({
+            title: shareTitle,
+            text: shareText,
+            url: pageUrl,
+          });
+          return;
+        }
+        // If opened as a local HTML file, share the HTML file itself!
+        if (navigator.canShare) {
+          const htmlBlob = new Blob([document.documentElement.outerHTML], {
+            type: "text/html",
+          });
+          const htmlFile = new File([htmlBlob], "SudanOpenDay.html", {
+            type: "text/html",
+          });
+          if (navigator.canShare({ files: [htmlFile] })) {
+            await navigator.share({
+              title: shareTitle,
+              text: shareText,
+              files: [htmlFile],
+            });
+            return;
+          }
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+
+    // 2. Fallback: copy URL + open WhatsApp share with the page link
+    const fullMsg = pageUrl ? `${shareText}\n${pageUrl}` : shareText;
+    if (pageUrl && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(pageUrl);
+        showToast("تم نسخ رابط الصفحة — جاري فتح المشاركة 🔗");
+      } catch {
+        // ignore
+      }
+    }
+    window.open(buildWhatsAppShareUrl(fullMsg), "_blank", "noopener,noreferrer");
+  };
 
   const generalWhatsAppMsg =
     "السلام عليكم، أود التواصل بخصوص تأكيد أو تعديل الحضور لفعالية اليوم السوداني المفتوح بمدينة بيزنسون (09/01/2027).";
@@ -1451,20 +1550,19 @@ export default function SudanOpenDay() {
             <div className="sdn-live-now-badge">🎉 انطلقت الفعالية — مرحباً بكم!</div>
           )}
 
-          {/* Quick Jump + Direct Share on WhatsApp */}
+          {/* Quick Jump + Native Share Page Button */}
           <div className="sdn-hero-actions">
             <a href="#register-section" className="sdn-btn sdn-btn-primary">
               ✍️ {myRegistration ? "عرض بطاقة تأكيدك" : "سجّل حضورك الآن"}
             </a>
-            <a
-              href={buildWhatsAppShareUrl(shareInvitationMsg)}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={handleSharePage}
               className="sdn-btn sdn-btn-whatsapp-outline"
             >
               <WhatsAppIcon size={18} />
-              <span>مشاركة الدعوة</span>
-            </a>
+              <span>مشاركة الصفحة</span>
+            </button>
           </div>
         </div>
       </header>
@@ -1831,14 +1929,21 @@ export default function SudanOpenDay() {
                       className={`sdn-pill ${filterMode === "present" ? "active" : ""}`}
                       onClick={() => setFilterMode("present")}
                     >
-                      ✅ حضر ({stats.presentGroups})
+                      🔵 تأكيد ({stats.presentGroups})
                     </button>
                     <button
                       type="button"
-                      className={`sdn-pill ${filterMode === "absent" ? "active" : ""}`}
-                      onClick={() => setFilterMode("absent")}
+                      className={`sdn-pill ${filterMode === "event_present" ? "active" : ""}`}
+                      onClick={() => setFilterMode("event_present")}
                     >
-                      ⏳ غياب ({stats.absentGroups})
+                      🟢 حضر الفعالية ({stats.eventPresentGroups})
+                    </button>
+                    <button
+                      type="button"
+                      className={`sdn-pill ${filterMode === "event_absent" ? "active" : ""}`}
+                      onClick={() => setFilterMode("event_absent")}
+                    >
+                      ⏳ غياب الفعالية ({stats.eventAbsentGroups})
                     </button>
                     <button
                       type="button"
@@ -1850,21 +1955,41 @@ export default function SudanOpenDay() {
                   </div>
                 </div>
 
-                <div className="sdn-progress-wrap">
-                  <div className="sdn-progress-labels">
-                    <span>
-                      تقدّم الحصر الفعلي بالاجتماع (كوش الحضور):{" "}
-                      <strong>
-                        {stats.presentPeople} من {stats.totalPeople} فرد
-                      </strong>
-                    </span>
-                    <strong>{stats.presentPercent}%</strong>
+                <div className="sdn-dual-progress">
+                  <div className="sdn-progress-wrap">
+                    <div className="sdn-progress-labels">
+                      <span>
+                        🔵 كوش تأكيد الحضور:{" "}
+                        <strong>
+                          {stats.presentPeople} من {stats.totalPeople} فرد
+                        </strong>
+                      </span>
+                      <strong>{stats.presentPercent}%</strong>
+                    </div>
+                    <div className="sdn-progress-track">
+                      <div
+                        className="sdn-progress-fill sdn-progress-blue"
+                        style={{ width: `${stats.presentPercent}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="sdn-progress-track">
-                    <div
-                      className="sdn-progress-fill"
-                      style={{ width: `${stats.presentPercent}%` }}
-                    />
+
+                  <div className="sdn-progress-wrap">
+                    <div className="sdn-progress-labels">
+                      <span>
+                        🟢 كوش حضور يوم الفعالية (09/01/2027):{" "}
+                        <strong>
+                          {stats.eventPresentPeople} من {stats.totalPeople} فرد
+                        </strong>
+                      </span>
+                      <strong>{stats.eventPresentPercent}%</strong>
+                    </div>
+                    <div className="sdn-progress-track">
+                      <div
+                        className="sdn-progress-fill"
+                        style={{ width: `${stats.eventPresentPercent}%` }}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1892,25 +2017,37 @@ export default function SudanOpenDay() {
                     <div
                       key={reg.id}
                       className={`sdn-row ${isMine ? "sdn-row-mine" : ""} ${
-                        reg.present ? "sdn-row-present" : ""
+                        reg.eventPresent ? "sdn-row-present" : ""
                       }`}
                     >
                       {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePresent(reg)}
-                          className={`sdn-coche-btn ${
-                            reg.present ? "checked" : ""
-                          }`}
-                          title={
-                            reg.present
-                              ? "تم التحضير (حاضر) — اضغط لإلغاء الكوش"
-                              : "اضغط لعمل كوش وتأكيد حضور الشخص في الاجتماع"
-                          }
-                          aria-label={`كوش حضور رقم ${reg.number}`}
-                        >
-                          {reg.present ? "✓" : ""}
-                        </button>
+                        <div className="sdn-dual-coche">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePresent(reg)}
+                            className={`sdn-coche-pill sdn-coche-confirm ${
+                              reg.present ? "checked" : ""
+                            }`}
+                            title="كوش تأكيد الحضور (الاجتماع التحضيري)"
+                            aria-label={`كوش تأكيد رقم ${reg.number}`}
+                          >
+                            <span className="sdn-coche-box">{reg.present ? "✓" : ""}</span>
+                            <span>تأكيد</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleEventPresent(reg)}
+                            className={`sdn-coche-pill sdn-coche-event ${
+                              reg.eventPresent ? "checked" : ""
+                            }`}
+                            title="كوش الحضور الفعلي يوم الفعالية (09/01/2027)"
+                            aria-label={`كوش يوم الفعالية رقم ${reg.number}`}
+                          >
+                            <span className="sdn-coche-box">{reg.eventPresent ? "✓" : ""}</span>
+                            <span>الفعالية</span>
+                          </button>
+                        </div>
                       )}
 
                       <div className="sdn-row-num">#{reg.number}</div>
@@ -1935,7 +2072,10 @@ export default function SudanOpenDay() {
                           )}
 
                           {reg.present && (
-                            <span className="sdn-present-chip">حاضر ✓</span>
+                            <span className="sdn-confirmed-chip">مؤكد ✓</span>
+                          )}
+                          {reg.eventPresent && (
+                            <span className="sdn-present-chip">حضر الفعالية ✓</span>
                           )}
                         </div>
 
@@ -1945,9 +2085,9 @@ export default function SudanOpenDay() {
                           <span className="sdn-meta-total">
                             المجموع: {familyTotal}
                           </span>
-                          {isAdmin && reg.checkedInAt && (
+                          {isAdmin && reg.eventCheckedInAt && (
                             <span className="sdn-checkin-time">
-                              ⏱️ حضر {formatArabicTime(reg.checkedInAt)}
+                              ⏱️ يوم الفعالية {formatArabicTime(reg.eventCheckedInAt)}
                             </span>
                           )}
                         </div>
@@ -1990,10 +2130,10 @@ export default function SudanOpenDay() {
         </section>
 
         {/* ================================================================ */}
-        {/* LIVE BOTTOM TOTALS SUMMARY (الإجمالي المباشر في الأسفل)         */}
+        {/* COMPACT LIVE BOTTOM TOTALS SUMMARY (تأكيد الاجتماع + يوم الفعالية) */}
         {/* ================================================================ */}
-        <section className="sdn-section" aria-label="الإجمالي المباشر للحضور">
-          <div className="sdn-summary-panel">
+        <section className="sdn-section sdn-section-tight" aria-label="الإجمالي المباشر للحضور">
+          <div className="sdn-summary-panel sdn-summary-compact">
             <div className="sdn-summary-head">
               <div className="sdn-summary-title-group">
                 <span className="sdn-live-dot" aria-hidden="true" />
@@ -2002,75 +2142,64 @@ export default function SudanOpenDay() {
               <span className="sdn-sync-badge">{syncState}</span>
             </div>
 
-            <div className="sdn-summary-grid">
+            {/* Compact 4-stat bar for total registrations */}
+            <div className="sdn-summary-grid sdn-summary-grid-compact">
               <div className="sdn-stat-card sdn-stat-red">
-                <span className="sdn-stat-label">الذين قاموا بالتأكيد</span>
+                <span className="sdn-stat-label">المؤكدين</span>
                 <strong className="sdn-stat-val">{stats.totalGroups}</strong>
-                <span className="sdn-stat-sub">تسجيل مؤكد</span>
               </div>
 
               <div className="sdn-stat-card sdn-stat-dark">
-                <span className="sdn-stat-label">إجمالي البالغين</span>
+                <span className="sdn-stat-label">البالغين</span>
                 <strong className="sdn-stat-val">{stats.totalAdults}</strong>
-                <span className="sdn-stat-sub">بالغ</span>
               </div>
 
               <div className="sdn-stat-card sdn-stat-gold">
-                <span className="sdn-stat-label">إجمالي الأطفال</span>
+                <span className="sdn-stat-label">الأطفال</span>
                 <strong className="sdn-stat-val">{stats.totalChildren}</strong>
-                <span className="sdn-stat-sub">طفل</span>
               </div>
 
               <div className="sdn-stat-card sdn-stat-green">
-                <span className="sdn-stat-label">الإجمالي الكلي للأفراد</span>
+                <span className="sdn-stat-label">الإجمالي الكلي</span>
                 <strong className="sdn-stat-val">{stats.totalPeople}</strong>
-                <span className="sdn-stat-sub">فرد بإذن الله</span>
               </div>
             </div>
 
-            <div className="sdn-meeting-tally">
-              <div className="sdn-tally-item sdn-tally-present">
-                <span>✅ الحضور الفعلي (بالكوش):</span>
-                <strong>
-                  {stats.presentGroups} تسجيل ({stats.presentPeople} فرد)
-                </strong>
+            {/* Separated Tallies: 1) Meeting Confirmation Check-in  2) Event Day Check-in */}
+            <div className="sdn-split-tallies">
+              <div className="sdn-tally-group sdn-tally-group-confirm">
+                <div className="sdn-tally-group-title">🔵 تأكيد الحضور للاجتماع (كوش التأكيد)</div>
+                <div className="sdn-tally-pair">
+                  <span>تم التأكيد: <strong>{stats.presentGroups} ({stats.presentPeople} فرد)</strong></span>
+                  <span>متبقي: <strong>{stats.absentGroups} ({stats.absentPeople} فرد)</strong></span>
+                </div>
               </div>
-              <div className="sdn-tally-item sdn-tally-absent">
-                <span>⏳ لم يحضروا بعد / غياب:</span>
-                <strong>
-                  {stats.absentGroups} تسجيل ({stats.absentPeople} فرد)
-                </strong>
+
+              <div className="sdn-tally-group sdn-tally-group-event">
+                <div className="sdn-tally-group-title">🟢 حضور يوم الفعالية 09/01/2027 (كوش الفعالية)</div>
+                <div className="sdn-tally-pair">
+                  <span>حضر فعلياً: <strong>{stats.eventPresentGroups} ({stats.eventPresentPeople} فرد)</strong></span>
+                  <span>غياب: <strong>{stats.eventAbsentGroups} ({stats.eventAbsentPeople} فرد)</strong></span>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
         {/* ================================================================ */}
-        {/* EXECUTIVE OFFICE & SECRETARIATS (أمانات المكتب التنفيذي)         */}
+        {/* COMPACT MINI EXECUTIVE OFFICE BAR (خط صغير خالص في الأسفل)       */}
         {/* ================================================================ */}
-        <section className="sdn-section" aria-label="المكتب التنفيذي وأمانات الجمعية">
-          <div className="sdn-card sdn-exec-card">
-            <div className="sdn-section-head">
-              <div className="sdn-section-title-wrap">
-                <SudanFlag width={30} height={20} />
-                <h2>المكتب التنفيذي وأمانات الجمعية</h2>
-              </div>
-              <span className="sdn-section-sub">الجمعية السودانية بمدينة بيزنسون</span>
+        <section className="sdn-section sdn-section-tight" aria-label="المكتب التنفيذي وأمانات الجمعية">
+          <div className="sdn-exec-mini-box">
+            <div className="sdn-exec-mini-head">
+              <SudanFlag width={18} height={12} />
+              <span>المكتب التنفيذي — الجمعية السودانية بمدينة بيزنسون</span>
             </div>
-
-            <div className="sdn-exec-grid">
+            <div className="sdn-exec-mini-list">
               {EXECUTIVE_OFFICES.map((member, idx) => (
-                <div
-                  key={idx}
-                  className={`sdn-exec-item ${idx === 0 ? "sdn-exec-president" : ""}`}
-                  style={{ borderRightColor: member.accent }}
-                >
-                  <div className="sdn-exec-icon">{member.icon}</div>
-                  <div className="sdn-exec-text">
-                    <span className="sdn-exec-role">{member.role}</span>
-                    <strong className="sdn-exec-name">{member.name}</strong>
-                  </div>
-                </div>
+                <span key={idx} className="sdn-exec-mini-chip">
+                  <em>{member.role}:</em> <strong>{member.name}</strong>
+                </span>
               ))}
             </div>
           </div>
@@ -3062,18 +3191,25 @@ const CSS_STYLES = `
 }
 .sdn-pill.active { background: #111315; color: #FDE68A; border-color: #111315; }
 
-.sdn-progress-wrap { display: flex; flex-direction: column; gap: 6px; }
-.sdn-progress-labels { display: flex; align-items: center; justify-content: space-between; font-size: 0.86rem; color: #334155; }
-.sdn-progress-track { height: 10px; background: #E2E8F0; border-radius: 999px; overflow: hidden; }
+.sdn-dual-progress {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.sdn-progress-wrap { display: flex; flex-direction: column; gap: 5px; }
+.sdn-progress-labels { display: flex; align-items: center; justify-content: space-between; font-size: 0.82rem; color: #334155; }
+.sdn-progress-track { height: 8px; background: #E2E8F0; border-radius: 999px; overflow: hidden; }
 .sdn-progress-fill { height: 100%; background: linear-gradient(90deg, #007229, #22C55E); border-radius: 999px; transition: width 0.35s ease; }
+.sdn-progress-blue { background: linear-gradient(90deg, #1D4ED8, #3B82F6); }
 
 .sdn-attendees-list { display: flex; flex-direction: column; gap: 10px; }
 
 .sdn-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 11px 13px;
   border: 1.5px solid var(--border);
   border-radius: 14px;
   background: #FFFFFF;
@@ -3082,24 +3218,68 @@ const CSS_STYLES = `
 .sdn-row-mine { border-color: var(--gold); background: #FFFBEB; }
 .sdn-row-present { border-color: #86EFAC; background: #F0FDF4; }
 
-.sdn-coche-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  border: 2px solid #94A3B8;
-  background: #FFFFFF;
-  color: #FFFFFF;
-  font-size: 1.15rem;
-  font-weight: 900;
-  cursor: pointer;
-  flex-shrink: 0;
+.sdn-dual-coche {
   display: flex;
   align-items: center;
-  justify-content: center;
-  transition: all 0.15s ease;
+  gap: 6px;
+  flex-shrink: 0;
 }
-.sdn-coche-btn:hover { border-color: var(--green); }
-.sdn-coche-btn.checked { background: var(--green); border-color: var(--green); box-shadow: 0 4px 10px rgba(0, 114, 41, 0.3); }
+
+.sdn-coche-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 1.5px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #475569;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.sdn-coche-box {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  border: 1.5px solid #94A3B8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #FFFFFF;
+}
+.sdn-coche-confirm.checked {
+  background: #EFF6FF;
+  border-color: #2563EB;
+  color: #1D4ED8;
+}
+.sdn-coche-confirm.checked .sdn-coche-box {
+  background: #2563EB;
+  border-color: #2563EB;
+}
+.sdn-coche-event.checked {
+  background: #ECFDF5;
+  border-color: #007229;
+  color: #065F46;
+}
+.sdn-coche-event.checked .sdn-coche-box {
+  background: #007229;
+  border-color: #007229;
+}
+
+.sdn-confirmed-chip {
+  background: #DBEAFE;
+  color: #1E40AF;
+  border: 1px solid #93C5FD;
+  font-size: 0.73rem;
+  font-weight: 800;
+  padding: 1px 8px;
+  border-radius: 999px;
+}
 
 .sdn-row-num {
   min-width: 44px;
@@ -3229,156 +3409,160 @@ const CSS_STYLES = `
 .sdn-empty-state { text-align: center; padding: 36px 16px; color: var(--muted); }
 .sdn-empty-icon { font-size: 2.4rem; margin-bottom: 8px; }
 
-/* Live Summary Panel */
+/* Compact Live Summary Panel */
+.sdn-section-tight { margin-bottom: 16px; }
+
 .sdn-summary-panel {
   background: linear-gradient(145deg, #111315 0%, #1C232D 100%);
   color: #FFFFFF;
-  border-radius: 22px;
-  padding: 22px;
-  border: 2px solid rgba(212, 175, 55, 0.45);
-  box-shadow: 0 14px 36px rgba(17, 19, 21, 0.2);
+  border-radius: 18px;
+  padding: 14px 16px;
+  border: 1.5px solid rgba(212, 175, 55, 0.45);
+  box-shadow: 0 10px 26px rgba(17, 19, 21, 0.18);
 }
 
 .sdn-summary-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 
-.sdn-summary-title-group { display: flex; align-items: center; gap: 10px; }
-.sdn-summary-title-group h2 { margin: 0; font-size: 1.22rem; font-weight: 900; }
+.sdn-summary-title-group { display: flex; align-items: center; gap: 8px; }
+.sdn-summary-title-group h2 { margin: 0; font-size: 1rem; font-weight: 900; }
 
 @keyframes sdnPulseDot {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.35); opacity: 0.6; }
 }
 .sdn-live-dot {
-  width: 11px;
-  height: 11px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   background: #22C55E;
-  box-shadow: 0 0 10px #22C55E;
+  box-shadow: 0 0 8px #22C55E;
   animation: sdnPulseDot 1.6s infinite;
 }
 
 .sdn-sync-badge {
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 800;
   background: rgba(34, 197, 94, 0.16);
   color: #86EFAC;
   border: 1px solid rgba(34, 197, 94, 0.4);
-  padding: 3px 10px;
+  padding: 2px 9px;
   border-radius: 999px;
 }
 
-.sdn-summary-grid {
+.sdn-summary-grid-compact {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .sdn-stat-card {
-  border-radius: 16px;
-  padding: 14px 12px;
+  border-radius: 12px;
+  padding: 8px 6px;
   text-align: center;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
-.sdn-stat-red { border-top: 4px solid var(--red); }
-.sdn-stat-dark { border-top: 4px solid #94A3B8; }
-.sdn-stat-gold { border-top: 4px solid var(--gold); }
-.sdn-stat-green { border-top: 4px solid #22C55E; background: rgba(0, 114, 41, 0.22); }
+.sdn-stat-red { border-top: 3px solid var(--red); }
+.sdn-stat-dark { border-top: 3px solid #94A3B8; }
+.sdn-stat-gold { border-top: 3px solid var(--gold); }
+.sdn-stat-green { border-top: 3px solid #22C55E; background: rgba(0, 114, 41, 0.22); }
 
-.sdn-stat-label { display: block; font-size: 0.8rem; color: #CBD5E1; font-weight: 700; }
-.sdn-stat-val { display: block; font-size: 2rem; font-weight: 900; line-height: 1.2; margin: 4px 0; color: #FFFFFF; }
-.sdn-stat-sub { font-size: 0.76rem; color: #94A3B8; }
+.sdn-stat-label { display: block; font-size: 0.72rem; color: #CBD5E1; font-weight: 700; }
+.sdn-stat-val { display: block; font-size: 1.38rem; font-weight: 900; line-height: 1.15; margin-top: 2px; color: #FFFFFF; }
 
-.sdn-meeting-tally {
+.sdn-split-tallies {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  gap: 8px;
 }
 
-.sdn-tally-item {
-  border-radius: 12px;
-  padding: 10px 14px;
+.sdn-tally-group {
+  border-radius: 11px;
+  padding: 8px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sdn-tally-group-confirm {
+  background: rgba(37, 99, 235, 0.18);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  color: #DBEAFE;
+}
+.sdn-tally-group-event {
+  background: rgba(0, 114, 41, 0.24);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  color: #DCFCE7;
+}
+.sdn-tally-group-title {
+  font-size: 0.76rem;
+  font-weight: 900;
+}
+.sdn-tally-pair {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 0.9rem;
-}
-.sdn-tally-present { background: rgba(0, 114, 41, 0.25); border: 1px solid rgba(74, 222, 128, 0.35); color: #DCFCE7; }
-.sdn-tally-absent { background: rgba(210, 16, 52, 0.18); border: 1px solid rgba(248, 113, 113, 0.35); color: #FEE2E2; }
-
-/* Executive Office Secretariats Section */
-.sdn-exec-card {
-  border-top: 5px solid var(--gold);
+  font-size: 0.76rem;
 }
 
-.sdn-exec-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-}
-
-.sdn-exec-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 14px;
-  border-radius: 14px;
-  background: #FAF8F4;
-  border: 1px solid #E4E4E7;
-  border-right: 4px solid var(--green);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-.sdn-exec-item:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(17, 19, 21, 0.06);
-}
-
-.sdn-exec-president {
-  grid-column: 1 / -1;
-  background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
-  border-color: #FCD34D;
-  justify-content: center;
-}
-
-.sdn-exec-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+/* Ultra-Compact Mini Executive Office Strip (خط صغير خالص في الأسفل) */
+.sdn-exec-mini-box {
   background: #FFFFFF;
-  border: 1px solid #E4E4E7;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--gold);
+  border-radius: 14px;
+  padding: 10px 12px;
+  box-shadow: 0 3px 10px rgba(17, 19, 21, 0.04);
+}
+
+.sdn-exec-mini-head {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.25rem;
-  flex-shrink: 0;
-}
-
-.sdn-exec-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.sdn-exec-role {
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: var(--muted);
-}
-
-.sdn-exec-name {
-  font-size: 1rem;
+  gap: 6px;
+  font-size: 0.76rem;
   font-weight: 900;
   color: var(--text);
+  margin-bottom: 7px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed #E4E4E7;
+}
+
+.sdn-exec-mini-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px 8px;
+}
+
+.sdn-exec-mini-chip {
+  font-size: 0.7rem;
+  line-height: 1.35;
+  background: #FAF8F4;
+  border: 1px solid #E4E4E7;
+  border-radius: 8px;
+  padding: 2px 7px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.sdn-exec-mini-chip em {
+  font-style: normal;
+  color: var(--muted);
+  font-weight: 700;
+}
+.sdn-exec-mini-chip strong {
+  font-weight: 900;
+  color: #111315;
 }
 
 /* Footer */
@@ -3473,15 +3657,14 @@ const CSS_STYLES = `
 .sdn-backup-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
 @media (max-width: 820px) {
-  .sdn-summary-grid { grid-template-columns: repeat(2, 1fr); }
-  .sdn-exec-grid { grid-template-columns: repeat(2, 1fr); }
+  .sdn-dual-progress,
+  .sdn-split-tallies { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 600px) {
   .sdn-info-grid,
-  .sdn-counters-row,
-  .sdn-meeting-tally,
-  .sdn-exec-grid { grid-template-columns: 1fr; }
+  .sdn-counters-row { grid-template-columns: 1fr; }
+  .sdn-summary-grid-compact { grid-template-columns: repeat(2, 1fr); }
   .sdn-card { padding: 18px 14px; }
   .sdn-row { flex-wrap: wrap; }
   .sdn-search-input { max-width: 100%; }
