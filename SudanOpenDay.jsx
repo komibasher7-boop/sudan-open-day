@@ -2440,6 +2440,85 @@ export default function SudanOpenDay() {
                         reg.eventPresent ? "sdn-row-present" : ""
                       }`}
                     >
+                      {/* Band 1: Number + Full-Width Name + Aligned Edit/Delete Icons */}
+                      <div className="sdn-row-top">
+                        <div className="sdn-row-identity">
+                          <div className="sdn-row-num">#{reg.number}</div>
+                          <div className="sdn-row-name-wrap">
+                            {canSeeName ? (
+                              <span className="sdn-row-name">
+                                {dec.name || "جاري فك التشفير..."}
+                              </span>
+                            ) : (
+                              <TelegramPhotoSpoiler
+                                seed={reg.number}
+                                onClick={() => {
+                                  setPassError("");
+                                  setShowPassModal(true);
+                                }}
+                              />
+                            )}
+                            {(isMine || reg.present || reg.eventPresent) && (
+                              <div className="sdn-row-badges">
+                                {isMine && (
+                                  <span className="sdn-mine-badge">تسجيلك</span>
+                                )}
+                                {reg.present && (
+                                  <span className="sdn-confirmed-chip">مؤكد ✓</span>
+                                )}
+                                {reg.eventPresent && (
+                                  <span className="sdn-present-chip">حضر الفعالية ✓</span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {isAdmin && (
+                          <div className="sdn-row-actions">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(reg)}
+                              className="sdn-icon-btn sdn-icon-edit"
+                              title="تعديل"
+                              aria-label="تعديل"
+                            >
+                              ✏️
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteReg(reg)}
+                              className="sdn-icon-btn sdn-icon-del"
+                              title="حذف"
+                              aria-label="حذف"
+                            >
+                              🗑️
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Band 2: Clean Meta Counters + Admin Private Comment */}
+                      <div className="sdn-row-meta">
+                        <span className="sdn-meta-chip">👤 بالغين: {reg.adults}</span>
+                        <span className="sdn-meta-chip">🧒 أطفال: {reg.children}</span>
+                        <span className="sdn-meta-chip sdn-meta-total">
+                          المجموع: {familyTotal}
+                        </span>
+                        {isAdmin && reg.eventCheckedInAt && (
+                          <span className="sdn-checkin-time">
+                            ⏱️ {formatArabicTime(reg.eventCheckedInAt)}
+                          </span>
+                        )}
+                      </div>
+
+                      {isAdmin && dec.comment && dec.comment.trim() && (
+                        <div className="sdn-admin-comment">
+                          <span>💬 تعليق خاص للأدمن:</span> {dec.comment}
+                        </div>
+                      )}
+
+                      {/* Band 3: Dedicated Organized Dual Check-in Bar (Admin Only) */}
                       {isAdmin && (
                         <div className="sdn-dual-coche">
                           <button
@@ -2452,7 +2531,7 @@ export default function SudanOpenDay() {
                             aria-label={`كوش تأكيد رقم ${reg.number}`}
                           >
                             <span className="sdn-coche-box">{reg.present ? "✓" : ""}</span>
-                            <span>تأكيد</span>
+                            <span>تأكيد الاجتماع</span>
                           </button>
 
                           <button
@@ -2465,79 +2544,7 @@ export default function SudanOpenDay() {
                             aria-label={`كوش يوم الفعالية رقم ${reg.number}`}
                           >
                             <span className="sdn-coche-box">{reg.eventPresent ? "✓" : ""}</span>
-                            <span>الفعالية</span>
-                          </button>
-                        </div>
-                      )}
-
-                      <div className="sdn-row-num">#{reg.number}</div>
-
-                      <div className="sdn-row-main">
-                        <div className="sdn-row-name-line">
-                          {canSeeName ? (
-                            <span className="sdn-row-name">
-                              {dec.name || "جاري فك التشفير..."}
-                              {isMine && (
-                                <span className="sdn-mine-badge">تسجيلك</span>
-                              )}
-                            </span>
-                          ) : (
-                            <TelegramPhotoSpoiler
-                              seed={reg.number}
-                              onClick={() => {
-                                setPassError("");
-                                setShowPassModal(true);
-                              }}
-                            />
-                          )}
-
-                          {reg.present && (
-                            <span className="sdn-confirmed-chip">مؤكد ✓</span>
-                          )}
-                          {reg.eventPresent && (
-                            <span className="sdn-present-chip">حضر الفعالية ✓</span>
-                          )}
-                        </div>
-
-                        <div className="sdn-row-meta">
-                          <span>👤 بالغين: {reg.adults}</span>
-                          <span>🧒 أطفال: {reg.children}</span>
-                          <span className="sdn-meta-total">
-                            المجموع: {familyTotal}
-                          </span>
-                          {isAdmin && reg.eventCheckedInAt && (
-                            <span className="sdn-checkin-time">
-                              ⏱️ يوم الفعالية {formatArabicTime(reg.eventCheckedInAt)}
-                            </span>
-                          )}
-                        </div>
-
-                        {isAdmin && dec.comment && dec.comment.trim() && (
-                          <div className="sdn-admin-comment">
-                            <span>💬 تعليق خاص للأدمن:</span> {dec.comment}
-                          </div>
-                        )}
-                      </div>
-
-                      {isAdmin && (
-                        <div className="sdn-row-actions">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(reg)}
-                            className="sdn-icon-btn sdn-icon-edit"
-                            title="تعديل"
-                            aria-label="تعديل"
-                          >
-                            ✏️
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteReg(reg)}
-                            className="sdn-icon-btn sdn-icon-del"
-                            title="حذف"
-                            aria-label="حذف"
-                          >
-                            🗑️
+                            <span>حضور الفعالية</span>
                           </button>
                         </div>
                       )}
@@ -3806,9 +3813,9 @@ const CSS_STYLES = `
 
 .sdn-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 13px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
   border: 1.5px solid var(--border);
   border-radius: 14px;
   background: #FFFFFF;
@@ -3817,39 +3824,77 @@ const CSS_STYLES = `
 .sdn-row-mine { border-color: var(--gold); background: #FFFBEB; }
 .sdn-row-present { border-color: #86EFAC; background: #F0FDF4; }
 
-.sdn-dual-coche {
+.sdn-row-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.sdn-row-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.sdn-row-name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.sdn-row-badges {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.sdn-dual-coche {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #E2E8F0;
+  width: 100%;
 }
 
 .sdn-coche-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
   border-radius: 10px;
   border: 1.5px solid #CBD5E1;
-  background: #FFFFFF;
-  color: #475569;
+  background: #F8FAFC;
+  color: #334155;
   font-family: inherit;
-  font-size: 0.74rem;
+  font-size: 0.8rem;
   font-weight: 800;
   cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
   transition: all 0.14s ease;
 }
 .sdn-coche-box {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   border-radius: 5px;
   border: 1.5px solid #94A3B8;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 900;
   color: #FFFFFF;
+  flex-shrink: 0;
 }
 .sdn-coche-confirm.checked {
   background: #EFF6FF;
@@ -3874,43 +3919,34 @@ const CSS_STYLES = `
   background: #DBEAFE;
   color: #1E40AF;
   border: 1px solid #93C5FD;
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   font-weight: 800;
   padding: 1px 8px;
   border-radius: 999px;
 }
 
 .sdn-row-num {
-  min-width: 44px;
+  min-width: 40px;
   height: 36px;
+  padding: 0 7px;
   border-radius: 10px;
   background: #111315;
   color: #FDE68A;
   font-weight: 900;
-  font-size: 0.94rem;
+  font-size: 0.9rem;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.sdn-row-main { flex: 1; min-width: 0; }
-
-.sdn-row-name-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
-}
-
 .sdn-row-name {
   font-weight: 900;
   font-size: 1.02rem;
+  line-height: 1.35;
   color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .sdn-mine-badge {
@@ -3926,9 +3962,9 @@ const CSS_STYLES = `
   background: #DCFCE7;
   color: #166534;
   border: 1px solid #86EFAC;
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 800;
-  padding: 1px 9px;
+  padding: 1px 8px;
   border-radius: 999px;
 }
 
@@ -3944,10 +3980,11 @@ const CSS_STYLES = `
   overflow: hidden;
   cursor: pointer;
   vertical-align: middle;
+  max-width: 100%;
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
 }
 
-.sdn-tg-canvas { width: 176px; height: 34px; display: block; }
+.sdn-tg-canvas { width: 176px; max-width: 100%; height: 34px; display: block; }
 
 .sdn-tg-pill-overlay {
   position: absolute;
@@ -3967,42 +4004,65 @@ const CSS_STYLES = `
 .sdn-row-meta {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
   flex-wrap: wrap;
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   color: var(--muted);
   font-weight: 700;
 }
 
-.sdn-meta-total { color: var(--text); }
-.sdn-checkin-time { color: var(--green); }
+.sdn-meta-chip {
+  background: #F4F4F5;
+  border: 1px solid #E4E4E7;
+  padding: 2px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.sdn-meta-total {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+  color: #065F46;
+}
+.sdn-checkin-time { color: var(--green); font-size: 0.78rem; }
 
 .sdn-admin-comment {
-  margin-top: 7px;
   background: #FFFBEB;
   border-right: 3px solid var(--gold);
   padding: 6px 10px;
   border-radius: 8px;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: #713F12;
+  word-break: break-word;
 }
 .sdn-admin-comment span { font-weight: 800; }
 
-.sdn-row-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-
-.sdn-icon-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  border: 1px solid #E4E4E7;
-  background: #FAFAFA;
-  cursor: pointer;
-  font-size: 0.95rem;
+.sdn-row-actions {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
+
+.sdn-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1.5px solid #E4E4E7;
+  background: #FAFAFA;
+  cursor: pointer;
+  font-size: 0.98rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+.sdn-icon-btn:active { transform: scale(0.93); }
+.sdn-icon-edit { background: #FEFCE8; border-color: #FDE047; }
 .sdn-icon-edit:hover { background: #FEF9C3; border-color: #FACC15; }
+.sdn-icon-del { background: #FEF2F2; border-color: #FECACA; }
 .sdn-icon-del:hover { background: #FEE2E2; border-color: #F87171; }
 
 .sdn-empty-state { text-align: center; padding: 36px 16px; color: var(--muted); }
@@ -4289,9 +4349,25 @@ const CSS_STYLES = `
   .sdn-info-grid,
   .sdn-counters-row { grid-template-columns: 1fr; }
   .sdn-summary-grid-compact { grid-template-columns: repeat(2, 1fr); }
-  .sdn-card { padding: 18px 14px; }
-  .sdn-row { flex-wrap: wrap; }
-  .sdn-search-input { max-width: 100%; }
+  .sdn-card { padding: 16px 12px; }
+  .sdn-row { padding: 11px 11px; }
+  .sdn-search-input { width: 100%; max-width: 100%; }
+  .sdn-admin-controls { flex-direction: column; align-items: stretch; }
+  .sdn-list-header-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .sdn-list-header-actions > .sdn-btn:only-child,
+  .sdn-list-header-actions > .sdn-btn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .sdn-list-header-actions .sdn-btn {
+    width: 100%;
+    padding: 9px 10px;
+    font-size: 0.84rem;
+  }
 }
 
 @media print {
