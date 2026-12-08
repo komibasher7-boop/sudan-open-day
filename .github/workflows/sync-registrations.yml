@@ -1,0 +1,151 @@
+name: Sync Registrations Archive
+
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-registrations
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Pull live ntfy events and merge into permanent archive
+        run: |
+          node -e '
+          const fs = require("fs");
+          const crypto = require("crypto");
+
+          const NTFY_URL = "https://ntfy.sh/sdn-besancon-2027-e2f394a291529202/json?poll=1&since=all";
+          const ADMIN_TOKEN_SHA256 = "1d37c4c8dc3ea7da7adb6b43abd30a4ea4127a911ff28f867dec11dce17d3037";
+          const DATA_PATH = "data/registrations.json";
+
+          function sha256(str) {
+            return crypto.createHash("sha256").update(String(str || "")).digest("hex");
+          }
+
+          async function run() {
+            const current = JSON.parse(fs.readFileSync(DATA_PATH, "utf8"));
+            const base = Array.isArray(current.registrations) ? current.registrations : [];
+            const deletedSet = new Set(Array.isArray(current.deletedIds) ? current.deletedIds : []);
+            let maxNumber = Number(current.lastNumber) || 0;
+
+            const res = await fetch(NTFY_URL);
+            if (!res.ok) {
+              console.log("ntfy fetch returned", res.status);
+              return;
+            }
+            const text = await res.text();
+            const events = [];
+            for (const line of text.split("\n")) {
+              if (!line.trim()) continue;
+              try {
+                const w = JSON.parse(line);
+                if (w.event === "message" && w.message) {
+                  const ev = JSON.parse(w.message);
+                  if (ev && ev.op && ev.id) events.push(ev);
+                }
+              } catch {}
+            }
+
+            const map = new Map();
+            for (const r of base) {
+              if (!r || !r.id) continue;
+              map.set(r.id, { ...r });
+              if (Number(r.number) > maxNumber) maxNumber = Number(r.number);
+            }
+
+            events.sort((a, b) => (a.ts || 0) - (b.ts || 0) || String(a.id).localeCompare(String(b.id)));
+
+            for (const ev of events) {
+              const isAdminOp = Boolean(ev.at && sha256(ev.at) === ADMIN_TOKEN_SHA256);
+              if (ev.op === "delete" && isAdminOp) {
+                deletedSet.add(ev.id);
+              }
+            }
+
+            for (const ev of events) {
+              const isAdminOp = Boolean(ev.at && sha256(ev.at) === ADMIN_TOKEN_SHA256);
+              if (ev.op === "add") {
+                if (!map.has(ev.id) && !deletedSet.has(ev.id)) {
+                  maxNumber += 1;
+                  map.set(ev.id, {
+                    id: ev.id,
+                    number: maxNumber,
+                    enc: ev.enc || "",
+                    adults: Math.max(1, Math.min(30, parseInt(ev.adults, 10) || 1)),
+                    children: Math.max(0, Math.min(30, parseInt(ev.children, 10) || 0)),
+                    hasComment: Boolean(ev.hasComment),
+                    present: Boolean(ev.present && isAdminOp),
+                    checkedInAt: ev.present && isAdminOp ? (ev.checkedInAt || new Date(ev.ts || Date.now()).toISOString()) : null,
+                    createdAt: new Date(ev.ts || Date.now()).toISOString(),
+                  });
+                }
+              } else if (ev.op === "checkin" && isAdminOp) {
+                const ex = map.get(ev.id);
+                if (ex) {
+                  ex.present = Boolean(ev.present);
+                  ex.checkedInAt = ev.present ? (ev.checkedInAt || new Date(ev.ts || Date.now()).toISOString()) : null;
+                }
+              } else if (ev.op === "edit" && isAdminOp) {
+                const ex = map.get(ev.id);
+                if (ex) {
+                  if (ev.enc) ex.enc = ev.enc;
+                  if (ev.adults !== undefined) ex.adults = Math.max(1, Math.min(30, parseInt(ev.adults, 10) || 1));
+                  if (ev.children !== undefined) ex.children = Math.max(0, Math.min(30, parseInt(ev.children, 10) || 0));
+                  if (ev.hasComment !== undefined) ex.hasComment = Boolean(ev.hasComment);
+                }
+              } else if (ev.op === "delete" && isAdminOp) {
+                map.delete(ev.id);
+                deletedSet.add(ev.id);
+              }
+            }
+
+            const merged = Array.from(map.values()).sort((a, b) => a.number - b.number);
+            const nextDeleted = Array.from(deletedSet).sort();
+
+            const unchanged =
+              JSON.stringify(base) === JSON.stringify(merged) &&
+              (Number(current.lastNumber) || 0) === maxNumber &&
+              JSON.stringify(current.deletedIds || []) === JSON.stringify(nextDeleted);
+
+            if (unchanged) {
+              console.log("No new changes (" + merged.length + " registrations).");
+              return;
+            }
+
+            const out = {
+              event: current.event,
+              date: current.date,
+              updatedAt: new Date().toISOString(),
+              lastNumber: maxNumber,
+              deletedIds: nextDeleted,
+              registrations: merged,
+            };
+            fs.writeFileSync(DATA_PATH, JSON.stringify(out, null, 2) + "\n", "utf8");
+            console.log("Updated archive with", merged.length, "registrations (lastNumber=" + maxNumber + ").");
+          }
+
+          run().catch(e => { console.error(e); process.exit(1); });
+          '
+
+      - name: Commit & push if registrations changed
+        run: |
+          if [ -n "$(git status --porcelain data/registrations.json)" ]; then
+            git config user.name "Sudan Open Day Archiver"
+            git config user.email "actions@users.noreply.github.com"
+            git add data/registrations.json
+            git commit -m "chore: archive registrations snapshot"
+            git push
+          else
+            echo "Nothing to commit."
+          fi
