@@ -84,10 +84,10 @@ jobs:
                     enc: ev.enc || "",
                     adults: isAdminOp
                       ? Math.max(1, parseInt(ev.adults, 10) || 1)
-                      : Math.max(1, Math.min(5, parseInt(ev.adults, 10) || 1)),
+                      : Math.max(1, Math.min(30, parseInt(ev.adults, 10) || 1)),
                     children: isAdminOp
                       ? Math.max(0, parseInt(ev.children, 10) || 0)
-                      : Math.max(0, Math.min(5, parseInt(ev.children, 10) || 0)),
+                      : Math.max(0, Math.min(30, parseInt(ev.children, 10) || 0)),
                     hasComment: Boolean(ev.hasComment),
                     present: Boolean(ev.present && isAdminOp),
                     checkedInAt: ev.present && isAdminOp ? (ev.checkedInAt || new Date(ev.ts || Date.now()).toISOString()) : null,

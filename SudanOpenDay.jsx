@@ -8,6 +8,7 @@ const STORAGE_KEY = "sdn_besancon_2027_registrations_v3";
 const PENDING_OPS_KEY = "sdn_besancon_2027_pending_ops_v3";
 const RECENT_OPS_KEY = "sdn_besancon_2027_recent_ops_v3";
 const MY_REG_KEY = "sdn_besancon_2027_my_registration_v3";
+const MY_REGS_KEY = "sdn_besancon_2027_my_registrations_v4";
 
 const WA_TARGET = "33767747072";
 const ARCHIVE_REL_URL = "./data/registrations.json";
@@ -27,8 +28,9 @@ const ADMIN_ENC_BUNDLE_B64 =
 const ADMIN_TOKEN_SHA256 =
   "1d37c4c8dc3ea7da7adb6b43abd30a4ea4127a911ff28f867dec11dce17d3037";
 
-const REGULAR_MAX_ADULTS = 5;
-const REGULAR_MAX_CHILDREN = 5;
+const REGULAR_MAX_REGISTRATIONS = 5;
+const REGULAR_MAX_ADULTS = 30;
+const REGULAR_MAX_CHILDREN = 30;
 const SYNC_CHANNEL_NAME = "sdn_besancon_2027_sync_v3";
 
 const EVENT_DATE_ISO = "2027-01-09T12:00:00+01:00";
@@ -262,7 +264,7 @@ async function reduceEventLog(archiveObj, events) {
     if (ev.op === "add") {
       if (!map.has(ev.id) && !deletedIds.has(ev.id)) {
         maxNumber += 1;
-        // Admin: unlimited (مفتوح) | Regular user: capped at 5
+        // Admin: unlimited (مفتوح) | Regular user: generous family count (up to 30)
         const maxAdults = isAdminOp ? null : REGULAR_MAX_ADULTS;
         const maxChildren = isAdminOp ? null : REGULAR_MAX_CHILDREN;
         map.set(ev.id, {
@@ -920,10 +922,16 @@ export default function SudanOpenDay() {
   const [registrations, setRegistrations] = useState(() =>
     safeLoadJSON(STORAGE_KEY, [])
   );
-  // Current user's own locked local entry: { id, name, comment }
-  const [myLocalReg, setMyLocalReg] = useState(() =>
-    safeLoadJSON(MY_REG_KEY, null)
-  );
+  // Current user's local registrations on this device (up to 5 for regular users; migrates legacy v3 single entry)
+  const [myLocalRegs, setMyLocalRegs] = useState(() => {
+    const list = safeLoadJSON(MY_REGS_KEY, null);
+    const base = Array.isArray(list) ? list.filter((x) => x && x.id) : [];
+    const legacy = safeLoadJSON(MY_REG_KEY, null);
+    if (legacy && legacy.id && !base.some((x) => x.id === legacy.id)) {
+      return [...base, legacy];
+    }
+    return base;
+  });
 
   // Offline queue + 24h local event journal (guarantees edits survive instant refresh!)
   const pendingOpsRef = useRef(safeLoadJSON(PENDING_OPS_KEY, []));
@@ -1403,15 +1411,16 @@ export default function SudanOpenDay() {
 
   useEffect(() => {
     try {
-      if (myLocalReg) {
-        localStorage.setItem(MY_REG_KEY, JSON.stringify(myLocalReg));
+      if (myLocalRegs.length > 0) {
+        localStorage.setItem(MY_REGS_KEY, JSON.stringify(myLocalRegs));
       } else {
-        localStorage.removeItem(MY_REG_KEY);
+        localStorage.removeItem(MY_REGS_KEY);
       }
+      localStorage.removeItem(MY_REG_KEY);
     } catch {
       // ignore
     }
-  }, [myLocalReg]);
+  }, [myLocalRegs]);
 
   const nextNumber = useMemo(() => {
     const maxFromList = registrations.reduce(
@@ -1421,25 +1430,42 @@ export default function SudanOpenDay() {
     return Math.max(maxFromList, lastAssignedNum) + 1;
   }, [registrations, lastAssignedNum]);
 
-  const myRegistration = useMemo(() => {
-    if (!myLocalReg?.id) return null;
-    const found = registrations.find((r) => r.id === myLocalReg.id);
-    if (!found) return null;
-    const dec = isAdmin ? decryptedMap[`${found.id}:${found.enc}`] : null;
-    return {
-      ...found,
-      name: dec?.name || myLocalReg.name || "مسجل",
-      comment: dec?.comment ?? myLocalReg.comment ?? "",
-    };
-  }, [registrations, myLocalReg, isAdmin, decryptedMap]);
+  const myLocalRegMap = useMemo(() => {
+    const m = new Map();
+    for (const item of myLocalRegs) {
+      if (item && item.id) m.set(item.id, item);
+    }
+    return m;
+  }, [myLocalRegs]);
+
+  const myRegistrations = useMemo(() => {
+    const result = [];
+    for (const local of myLocalRegs) {
+      if (!local?.id) continue;
+      const found = registrations.find((r) => r.id === local.id);
+      if (!found) continue;
+      const dec = isAdmin ? decryptedMap[`${found.id}:${found.enc}`] : null;
+      result.push({
+        ...found,
+        name: dec?.name || local.name || "مسجل",
+        comment: dec?.comment ?? local.comment ?? "",
+      });
+    }
+    return result;
+  }, [registrations, myLocalRegs, isAdmin, decryptedMap]);
+
+  const myRegCount = myRegistrations.length;
+  const remainingRegularSlots = Math.max(0, REGULAR_MAX_REGISTRATIONS - myRegCount);
+  const reachedRegularLimit = !isAdmin && myRegCount >= REGULAR_MAX_REGISTRATIONS;
 
   const getDecrypted = (reg) => {
     if (isAdmin) {
       const d = decryptedMap[`${reg.id}:${reg.enc}`];
       if (d) return d;
     }
-    if (myLocalReg && myLocalReg.id === reg.id) {
-      return { name: myLocalReg.name, comment: myLocalReg.comment || "" };
+    const localMine = myLocalRegMap.get(reg.id);
+    if (localMine) {
+      return { name: localMine.name, comment: localMine.comment || "" };
     }
     return { name: "", comment: "" };
   };
@@ -1539,6 +1565,14 @@ export default function SudanOpenDay() {
     if (isSubmitting) return;
     setFormError("");
 
+    const isAdminSubmit = Boolean(isAdmin && adminCreds?.adminToken);
+    if (!isAdminSubmit && myRegCount >= REGULAR_MAX_REGISTRATIONS) {
+      setFormError(
+        `لقد وصلت للحد الأقصى للتسجيل من هذا الجهاز (${REGULAR_MAX_REGISTRATIONS} أشخاص). لتسجيل المزيد تواصل مع الإدارة.`
+      );
+      return;
+    }
+
     const cleanName = nameInput.trim();
     if (cleanName.length < 2) {
       setFormError("يرجى كتابة الاسم الكامل بشكل صحيح لتأكيد الحضور.");
@@ -1550,7 +1584,6 @@ export default function SudanOpenDay() {
       // Quick pre-sync (capped at 3.5s so slow networks never stall registration)
       await syncFromCloud(false, 3500);
 
-      const isAdminSubmit = Boolean(isAdmin && adminCreds?.adminToken);
       const maxAdults = isAdminSubmit ? null : REGULAR_MAX_ADULTS;
       const maxChildren = isAdminSubmit ? null : REGULAR_MAX_CHILDREN;
       const adults = clampCount(adultsInput, 1, maxAdults);
@@ -1571,7 +1604,7 @@ export default function SudanOpenDay() {
       };
 
       if (!isAdminSubmit) {
-        setMyLocalReg({ id, name: cleanName, comment });
+        setMyLocalRegs((prev) => [...prev, { id, name: cleanName, comment }]);
       }
       await publishEvent(ev);
 
@@ -1579,13 +1612,16 @@ export default function SudanOpenDay() {
       setAdultsInput(1);
       setChildrenInput(0);
       setCommentInput("");
-      if (!isAdminSubmit) {
-        setJustConfirmed(true);
-      }
+      setJustConfirmed(true);
+      const nextCount = myRegCount + 1;
       showToast(
         isAdminSubmit
-          ? "تمت إضافة التسجيل بنجاح ومزامنته لحظياً (صلاحية الأدمن المفتوحة) ✓"
-          : "تم تأكيد حضورك وحفظه ومزامنته لحظياً بنجاح! 🇸🇩"
+          ? "تم تسجيل الشخص بنجاح ومزامنته لحظياً (صلاحية الأدمن المفتوحة) ✓"
+          : nextCount < REGULAR_MAX_REGISTRATIONS
+          ? `تم تأكيد التسجيل (${nextCount}/${REGULAR_MAX_REGISTRATIONS}) ومزامنته لحظياً! يمكنك تسجيل ${
+              REGULAR_MAX_REGISTRATIONS - nextCount
+            } آخرين 🇸🇩`
+          : `تم تأكيد التسجيل (${REGULAR_MAX_REGISTRATIONS}/${REGULAR_MAX_REGISTRATIONS}) وحفظه ومزامنته لحظياً بنجاح! 🇸🇩`
       );
     } catch {
       setFormError("يرجى فتح الرابط عبر المتصفح (HTTPS) لإتمام التسجيل المشفّر.");
@@ -1696,7 +1732,7 @@ export default function SudanOpenDay() {
       at: adminCreds.adminToken,
     };
     await publishEvent(ev);
-    if (myLocalReg?.id === reg.id) setMyLocalReg(null);
+    setMyLocalRegs((prev) => prev.filter((x) => x.id !== reg.id));
     showToast(`تم حذف التسجيل #${reg.number} ومزامنته`, "info");
   };
 
@@ -1845,14 +1881,17 @@ export default function SudanOpenDay() {
   const generalWhatsAppMsg =
     "السلام عليكم، أود التواصل بخصوص تأكيد أو تعديل الحضور لفعالية اليوم السوداني المفتوح بمدينة بيزنسون (09/01/2027).";
 
-  const myModifyWhatsAppMsg = myRegistration
-    ? `السلام عليكم،\nلقد أكدت حضوري في فعالية *اليوم السوداني المفتوح - بيزنسون*:\n• رقم التسجيل: #${
-        myRegistration.number
-      }\n• الاسم: ${myRegistration.name}\n• عدد البالغين: ${
-        myRegistration.adults
-      }\n• عدد الأطفال: ${
-        myRegistration.children
-      }\n\nأرغب في طلب تعديل / استفسار حول تسجيلي.`
+  const buildModifyWhatsAppMsg = (reg) =>
+    reg
+      ? `السلام عليكم،\nلقد أكدت حضوري في فعالية *اليوم السوداني المفتوح - بيزنسون*:\n• رقم التسجيل: #${
+          reg.number
+        }\n• الاسم: ${reg.name}\n• عدد البالغين: ${reg.adults}\n• عدد الأطفال: ${
+          reg.children
+        }\n\nأرغب في طلب تعديل / استفسار حول هذا التسجيل.`
+      : generalWhatsAppMsg;
+
+  const myModifyWhatsAppMsg = myRegistrations.length
+    ? buildModifyWhatsAppMsg(myRegistrations[myRegistrations.length - 1])
     : generalWhatsAppMsg;
 
   return (
@@ -1924,7 +1963,12 @@ export default function SudanOpenDay() {
           {/* Quick Jump + Native Share Page Button */}
           <div className="sdn-hero-actions">
             <a href="#register-section" className="sdn-btn sdn-btn-primary">
-              ✍️ {myRegistration ? "عرض بطاقة تأكيدك" : "سجّل حضورك الآن"}
+              ✍️{" "}
+              {reachedRegularLimit
+                ? `عرض تسجيلاتك (${myRegCount}/${REGULAR_MAX_REGISTRATIONS})`
+                : myRegCount > 0 && !isAdmin
+                ? `سجّل شخصاً آخر (${myRegCount}/${REGULAR_MAX_REGISTRATIONS})`
+                : "سجّل حضورك الآن"}
             </a>
             <button
               type="button"
@@ -2001,93 +2045,108 @@ export default function SudanOpenDay() {
               <div>
                 <h2 className="sdn-register-title">تأكيد الحضور وتسجيل العائلة</h2>
                 <p className="sdn-register-subtitle">
-                  بضغطة بسيطة سجّل اسمك وعدد أفراد عائلتك ليظهر رقمك التسلسلي
-                  ويُحفظ مباشرة دون فقدان
+                  {isAdmin
+                    ? "🔓 صلاحية الأدمن نشطة: يمكنك تسجيل أي عدد من الأشخاص بحرية تامة (مفتوح)."
+                    : `بضغطة بسيطة سجّل حضورك أو سجّل حتى ${REGULAR_MAX_REGISTRATIONS} أشخاص من هذا الجهاز مع حفظ ومزامنة لحظية.`}
                 </p>
               </div>
 
-              {!myRegistration && (
+              {!reachedRegularLimit && (
                 <div className="sdn-next-num-box" aria-live="polite">
-                  <span className="sdn-next-num-label">رقمك التلقائي القادم</span>
+                  <span className="sdn-next-num-label">الرقم التلقائي القادم</span>
                   <strong className="sdn-next-num-val">#{nextNumber}</strong>
                 </div>
               )}
             </div>
 
-            {myRegistration ? (
-              /* LOCKED CONFIRMED TICKET VIEW */
-              <div className="sdn-ticket">
+            {/* Quota Status Strip: Admin Open vs Regular up to 5 registrations */}
+            <div className={`sdn-quota-bar ${isAdmin ? "sdn-quota-admin" : reachedRegularLimit ? "sdn-quota-full" : ""}`}>
+              {isAdmin ? (
+                <span>🔓 وضع الأدمن: تسجيل مفتوح لأي عدد من الأشخاص (بدون حد أقصى)</span>
+              ) : reachedRegularLimit ? (
+                <span>
+                  🔒 تم تسجيل <strong>{myRegCount} من {REGULAR_MAX_REGISTRATIONS}</strong> أشخاص (وصلت للحد الأقصى لهذا الجهاز)
+                </span>
+              ) : (
+                <span>
+                  👥 يمكنك تسجيل حتى <strong>{REGULAR_MAX_REGISTRATIONS} أشخاص</strong> من هذا الجهاز — تم تسجيل{" "}
+                  <strong>{myRegCount}</strong> (متبقي <strong>{remainingRegularSlots}</strong>)
+                </span>
+              )}
+            </div>
+
+            {/* Confirmed Tickets Registered From This Device */}
+            {myRegistrations.length > 0 && (
+              <div className="sdn-ticket sdn-my-tickets-wrap">
                 <div className="sdn-ticket-top">
                   <div className="sdn-ticket-badge">
-                    ✅ تم تأكيد حضورك وحفظه بنجاح {justConfirmed ? "🎉" : ""}
+                    ✅ تسجيلاتك المؤكدة من هذا الجهاز ({myRegistrations.length}
+                    {!isAdmin ? ` / ${REGULAR_MAX_REGISTRATIONS}` : ""}) {justConfirmed ? "🎉" : ""}
                   </div>
-                  <div className="sdn-ticket-num">#{myRegistration.number}</div>
                 </div>
 
-                <div className="sdn-ticket-body">
-                  <div className="sdn-ticket-row">
-                    <span>الاسم المسجل:</span>
-                    <strong>{myRegistration.name}</strong>
-                  </div>
-                  <div className="sdn-ticket-stats">
-                    <div className="sdn-ticket-stat">
-                      <span>البالغين</span>
-                      <strong>{myRegistration.adults}</strong>
-                    </div>
-                    <div className="sdn-ticket-stat">
-                      <span>الأطفال</span>
-                      <strong>{myRegistration.children}</strong>
-                    </div>
-                    <div className="sdn-ticket-stat sdn-ticket-stat-total">
-                      <span>إجمالي الأسرة</span>
-                      <strong>
-                        {(Number(myRegistration.adults) || 0) +
-                          (Number(myRegistration.children) || 0)}
-                      </strong>
-                    </div>
-                  </div>
-                  {myRegistration.hasComment && (
-                    <div className="sdn-ticket-note-sent">
-                      🔒 تم إرسال تعليقك الخاص مشفّراً للإدارة بنجاح (يراه الأدمن فقط).
-                    </div>
-                  )}
+                <div className="sdn-ticket-body sdn-my-tickets-list">
+                  {myRegistrations.map((reg) => {
+                    const famTotal = (Number(reg.adults) || 0) + (Number(reg.children) || 0);
+                    return (
+                      <div key={reg.id} className="sdn-mini-ticket-row">
+                        <div className="sdn-mini-ticket-num">#{reg.number}</div>
+                        <div className="sdn-mini-ticket-info">
+                          <strong>{reg.name}</strong>
+                          <span>
+                            بالغين: {reg.adults} • أطفال: {reg.children} • الإجمالي: {famTotal}
+                          </span>
+                          {reg.hasComment && (
+                            <span className="sdn-mini-ticket-note">
+                              🔒 تم إرسال ملاحظتك مشفّرة للأدمن
+                            </span>
+                          )}
+                        </div>
+                        <a
+                          href={buildDirectWhatsAppUrl(buildModifyWhatsAppMsg(reg))}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="sdn-wa-icon-btn sdn-wa-icon-btn-sm"
+                          title={`طلب تعديل تسجيل #${reg.number} عبر واتساب`}
+                          aria-label={`طلب تعديل تسجيل #${reg.number} عبر واتساب`}
+                        >
+                          <WhatsAppIcon size={18} />
+                        </a>
+                      </div>
+                    );
+                  })}
                 </div>
 
-                <div className="sdn-lock-warning">
-                  <div className="sdn-lock-warning-row">
-                    <span className="sdn-lock-warning-text">
-                      🔒 <strong>التسجيل مقفل:</strong> لطلب أي تعديل أو استفسار،
-                      تواصل مباشرة عبر أيقونة واتساب:
-                    </span>
-                    <a
-                      href={buildDirectWhatsAppUrl(myModifyWhatsAppMsg)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="sdn-wa-icon-btn sdn-wa-icon-btn-lg"
-                      title="طلب تعديل عبر واتساب"
-                      aria-label="طلب تعديل عبر واتساب"
-                    >
-                      <WhatsAppIcon size={24} />
-                    </a>
-                  </div>
-                  {isAdmin && (
-                    <div className="sdn-admin-ticket-add">
-                      <button
-                        type="button"
-                        onClick={() => setShowAddModal(true)}
-                        className="sdn-btn sdn-btn-sm sdn-btn-green"
+                {reachedRegularLimit && (
+                  <div className="sdn-lock-warning">
+                    <div className="sdn-lock-warning-row">
+                      <span className="sdn-lock-warning-text">
+                        🔒 <strong>اكتمل الحد الأقصى ({REGULAR_MAX_REGISTRATIONS} أشخاص):</strong> لتسجيل المزيد أو طلب تعديل،
+                        تواصل مباشرة عبر أيقونة واتساب:
+                      </span>
+                      <a
+                        href={buildDirectWhatsAppUrl(myModifyWhatsAppMsg)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="sdn-wa-icon-btn sdn-wa-icon-btn-lg"
+                        title="تواصل عبر واتساب"
+                        aria-label="تواصل عبر واتساب"
                       >
-                        ➕ إضافة تسجيل جديد (مفتوح للأدمن بدون حد)
-                      </button>
+                        <WhatsAppIcon size={24} />
+                      </a>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
-            ) : (
-              /* REGISTRATION FORM */
+            )}
+
+            {/* REGISTRATION FORM (Open up to 5 people for regular users; ALWAYS open & unlimited for Admin) */}
+            {!reachedRegularLimit && (
               <form onSubmit={handleConfirmRegistration} className="sdn-form">
                 <div className="sdn-field">
-                  <label htmlFor="sdn-name">الاسم الكامل *</label>
+                  <label htmlFor="sdn-name">
+                    {myRegCount > 0 ? "الاسم الكامل للشخص التالي *" : "الاسم الكامل *"}
+                  </label>
                   <input
                     id="sdn-name"
                     type="text"
@@ -2096,7 +2155,7 @@ export default function SudanOpenDay() {
                       setNameInput(e.target.value);
                       if (formError) setFormError("");
                     }}
-                    placeholder="اكتب اسمك الكامل هنا..."
+                    placeholder="اكتب الاسم الكامل هنا..."
                     required
                     maxLength={80}
                     autoComplete="name"
@@ -2107,12 +2166,12 @@ export default function SudanOpenDay() {
                 <div className="sdn-counters-row">
                   <NumberStepper
                     id="sdn-adults-input"
-                    label="عدد البالغين (الأسر / الكبار)"
+                    label="عدد البالغين (أفراد الأسرة الكبار)"
                     value={adultsInput}
                     onChange={setAdultsInput}
                     min={1}
                     max={isAdmin ? null : REGULAR_MAX_ADULTS}
-                    limitBadge={isAdmin ? "🔓 مفتوح للأدمن" : `حتى ${REGULAR_MAX_ADULTS}`}
+                    limitBadge={isAdmin ? "🔓 مفتوح" : ""}
                     incAriaLabel="زيادة عدد البالغين"
                     decAriaLabel="تقليل عدد البالغين"
                   />
@@ -2124,7 +2183,7 @@ export default function SudanOpenDay() {
                     onChange={setChildrenInput}
                     min={0}
                     max={isAdmin ? null : REGULAR_MAX_CHILDREN}
-                    limitBadge={isAdmin ? "🔓 مفتوح للأدمن" : `حتى ${REGULAR_MAX_CHILDREN}`}
+                    limitBadge={isAdmin ? "🔓 مفتوح" : ""}
                     incAriaLabel="زيادة عدد الأطفال"
                     decAriaLabel="تقليل عدد الأطفال"
                   />
@@ -2132,12 +2191,12 @@ export default function SudanOpenDay() {
 
                 <div className="sdn-family-preview">
                   <span>
-                    سيتم حجز الرقم التلقائي <strong>#{nextNumber}</strong> لك
+                    سيتم حجز الرقم التلقائي <strong>#{nextNumber}</strong>
                   </span>
                   <span>
-                    إجمالي أفراد أسرتك:{" "}
-                    <strong>{adultsInput + childrenInput}</strong>{" "}
-                    {adultsInput + childrenInput === 1 ? "شخص" : "أفراد"}
+                    إجمالي أفراد الأسرة:{" "}
+                    <strong>{(Number(adultsInput) || 0) + (Number(childrenInput) || 0)}</strong>{" "}
+                    {(Number(adultsInput) || 0) + (Number(childrenInput) || 0) === 1 ? "شخص" : "أفراد"}
                   </span>
                 </div>
 
@@ -2168,7 +2227,7 @@ export default function SudanOpenDay() {
                   >
                     <span>
                       {isSubmitting
-                        ? "⏳ جاري التأكيد والحفظ..."
+                        ? "⏳ جاري التأكيد والمزامنة..."
                         : `✅ تأكيد الحضور الآن (رقم #${nextNumber})`}
                     </span>
                   </button>
@@ -2186,8 +2245,9 @@ export default function SudanOpenDay() {
                 </div>
 
                 <p className="sdn-lock-hint">
-                  ℹ️ بعد الضغط على <strong>تأكيد الحضور</strong> يتم تثبيت
-                  تسجيلك ولا يمكن تعديله إلا عبر التواصل بأيقونة واتساب.
+                  {isAdmin
+                    ? "🔓 بصفتك الأدمن يمكنك تسجيل أي عدد من الأشخاص والتعديل والحذف بحرية تامة."
+                    : `ℹ️ يمكنك تسجيل حتى ${REGULAR_MAX_REGISTRATIONS} أشخاص من هذا الجهاز، وبعد تثبيت أي تسجيل يتم تعديله عبر أيقونة واتساب.`}
                 </p>
               </form>
             )}
@@ -2367,7 +2427,7 @@ export default function SudanOpenDay() {
             ) : (
               <div className="sdn-attendees-list">
                 {displayedRegistrations.map((reg) => {
-                  const isMine = myLocalReg?.id === reg.id;
+                  const isMine = myLocalRegMap.has(reg.id);
                   const canSeeName = isAdmin || isMine;
                   const dec = getDecrypted(reg);
                   const familyTotal =
@@ -2418,7 +2478,7 @@ export default function SudanOpenDay() {
                             <span className="sdn-row-name">
                               {dec.name || "جاري فك التشفير..."}
                               {isMine && (
-                                <span className="sdn-mine-badge">أنت</span>
+                                <span className="sdn-mine-badge">تسجيلك</span>
                               )}
                             </span>
                           ) : (
@@ -3467,6 +3527,84 @@ const CSS_STYLES = `
   border-top: 1px dashed #86EFAC;
   display: flex;
   justify-content: center;
+}
+
+.sdn-quota-bar {
+  margin-bottom: 14px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: #F0FDF4;
+  border: 1px solid #BBF7D0;
+  color: #166534;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-align: center;
+}
+.sdn-quota-admin {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+  color: #1E40AF;
+}
+.sdn-quota-full {
+  background: #FEF3C7;
+  border-color: #FDE68A;
+  color: #92400E;
+}
+
+.sdn-my-tickets-wrap {
+  margin-bottom: 18px;
+}
+.sdn-my-tickets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.sdn-mini-ticket-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+.sdn-mini-ticket-num {
+  min-width: 42px;
+  height: 34px;
+  border-radius: 9px;
+  background: #111315;
+  color: #FDE68A;
+  font-weight: 900;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.sdn-mini-ticket-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sdn-mini-ticket-info strong {
+  font-size: 0.96rem;
+  color: var(--text);
+}
+.sdn-mini-ticket-info span {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+.sdn-mini-ticket-note {
+  color: #854D0E !important;
+}
+.sdn-wa-icon-btn-sm {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
 }
 
 .sdn-family-preview {
