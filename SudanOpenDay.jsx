@@ -1,27 +1,16 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 
 // ============================================================================
-// اليوم السوداني المفتوح - الجمعية السودانية بمدينة بيزنسون
-// Sudan Open Day - Besançon (09/01/2027)
-// Designer: rahamtallah | WhatsApp: +33767747072
-// Live Shared Sync: GitHub Archive + ntfy.sh Real-Time Event Log + E2E RSA-OAEP
+// اليوم السوداني المفتوح — الجمعية السودانية بمدينة بيزنسون (09/01/2027)
 // ============================================================================
 
-const STORAGE_KEY = "sdn_besancon_2027_registrations_v2";
-const PENDING_OPS_KEY = "sdn_besancon_2027_pending_ops_v2";
-const MY_REG_KEY = "sdn_besancon_2027_my_registration_v2";
-const CLOUD_URL_KEY = "sdn_besancon_2027_custom_cloud_v2";
+const STORAGE_KEY = "sdn_besancon_2027_registrations_v3";
+const PENDING_OPS_KEY = "sdn_besancon_2027_pending_ops_v3";
+const RECENT_OPS_KEY = "sdn_besancon_2027_recent_ops_v3";
+const MY_REG_KEY = "sdn_besancon_2027_my_registration_v3";
 
-const WHATSAPP_NUMBER = "33767747072";
-const WHATSAPP_DISPLAY = "+33767747072";
-const DESIGNER_HANDLE = "rahamtall1h";
-const DESIGNER_NAME = "rahamtallah";
-
-const PUBLIC_PAGE_URL = "https://komibasher7-boop.github.io/sudan-open-day/";
-const GITHUB_OWNER = "komibasher7-boop";
-const GITHUB_REPO = "sudan-open-day";
-const ARCHIVE_RAW_URL = `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/main/data/registrations.json`;
-const ARCHIVE_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/data/registrations.json`;
+const WA_TARGET = "33767747072";
+const ARCHIVE_REL_URL = "./data/registrations.json";
 const NTFY_TOPIC = "sdn-besancon-2027-e2f394a291529202";
 const NTFY_BASE_URL = `https://ntfy.sh/${NTFY_TOPIC}`;
 
@@ -29,7 +18,7 @@ const NTFY_BASE_URL = `https://ntfy.sh/${NTFY_TOPIC}`;
 const RSA_PUB_SPKI_B64 =
   "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwk9zJoEiTbPXQSQCXXtVaqDrOsriP3IQHrFhGQMUI/q7+Wddy99XP72NMUSdypxqM27PWLUvQ2B5HD2hqqPhzyuisbr9rv2SXcVja3XwPAtoC135SCF6c0g+198ibLg0JtmIhmepTFG98blHU9ufYnfOSbaXHc046Hu4Ff7yQbSJhs0xVGpWPqfCWncqYqXo6g4ZOFvbGQNz+cVc7RUQZsNX62Vj1lpJFLgeBBGXAKsuOshL8fu5hCZHd0rnvz08qvWSxWwHEGZBjzB9fumlIMdnIFYenHsk9PbRFXe0INRWhzAQ84trtpfiFJeGWYlU6tFmEJdrZmMLEK+47tFckQIDAQAB";
 
-// AES-256-GCM PBKDF2-encrypted Admin bundle (unlocks ONLY with sdn2027 / SDN2027)
+// AES-256-GCM PBKDF2-encrypted Admin bundle (no plaintext secret stored anywhere)
 const ADMIN_ENC_SALT_B64 = "kiAnfILmHWcbeHPeLMZ22g==";
 const ADMIN_ENC_IV_B64 = "AQUT351Ve0aQBVUK";
 const ADMIN_ENC_BUNDLE_B64 =
@@ -42,35 +31,21 @@ const EVENT_DATE_ISO = "2027-01-09T12:00:00+01:00";
 const MAPS_URL =
   "https://www.google.com/maps/search/?api=1&query=SALLE+BATTANT+48+rue+Battant+Besancon";
 
-const PROGRAM_ITEMS = [
-  {
-    icon: "🎵",
-    title: "فقرات غنائية",
-    desc: "أغاني وطرب سوداني أصيل يعيد لنا دفء الوطن وبهجته",
-    accent: "#D21034",
-  },
-  {
-    icon: "💬",
-    title: "دردشات جماعية",
-    desc: "وونسة دافئة ومفتوحة في هموم البلد وأخبار الأهل والأحباب",
-    accent: "#007229",
-  },
-  {
-    icon: "🤝",
-    title: "تلاقي وتعارف",
-    desc: "نقرّب المسافات بيننا ونقوّي أواصر الأخوة والترابط الاجتماعي",
-    accent: "#B8860B",
-  },
-  {
-    icon: "🌿",
-    title: "ترحيب بالقادمين الجدد",
-    desc: "نحتفي بمن انضموا إلينا في مدينة بيزنسون مؤخراً — حبابكم عشرة",
-    accent: "#111315",
-  },
+// المكتب التنفيذي وأمانات الجمعية السودانية بمدينة بيزنسون
+const EXECUTIVE_OFFICES = [
+  { role: "رئيس الجمعية", name: "دكتور هيثم الطاهر", icon: "⭐", accent: "#D4AF37" },
+  { role: "الأمين العام", name: "محمد عبده جابر", icon: "📋", accent: "#007229" },
+  { role: "نائب الأمين العام", name: "مشاعر", icon: "📑", accent: "#059669" },
+  { role: "الأمانة المالية", name: "معاوية مصطفى", icon: "💼", accent: "#D21034" },
+  { role: "نائب الأمين المالي", name: "جمعة", icon: "🧾", accent: "#B91C1C" },
+  { role: "أمانة الأنشطة", name: "محمد إسحاق", icon: "🎯", accent: "#1D4ED8" },
+  { role: "أمانة الرياضة", name: "محمد كولي", icon: "⚽", accent: "#0F766E" },
+  { role: "أمانة الإعلام", name: "رحمة الله باشر", icon: "📢", accent: "#B45309" },
+  { role: "الأمانة الاجتماعية", name: "أماني ووليد محمد", icon: "🤝", accent: "#111315" },
 ];
 
 // ============================================================================
-// WebCrypto E2E Helpers (RSA-OAEP encrypt for public, PBKDF2+AES unlock for Admin)
+// WebCrypto E2E Helpers (RSA-OAEP + PBKDF2 + AES-256-GCM)
 // ============================================================================
 function b64ToBytes(b64) {
   const bin = atob(b64);
@@ -112,7 +87,7 @@ async function encryptPrivateFields(name, comment) {
     comment: String(comment || "").slice(0, 140),
   });
   if (!hasWebCrypto()) {
-    return "plain:" + btoa(unescape(encodeURIComponent(payload)));
+    throw new Error("secure_context_required");
   }
   const pubKey = await getPublicKey();
   const data = new TextEncoder().encode(payload);
@@ -127,10 +102,6 @@ async function encryptPrivateFields(name, comment) {
 async function decryptPrivateFields(encStr, privKey) {
   if (!encStr || typeof encStr !== "string") return { name: "", comment: "" };
   try {
-    if (encStr.startsWith("plain:")) {
-      const json = decodeURIComponent(escape(atob(encStr.slice(6))));
-      return JSON.parse(json);
-    }
     if (encStr.startsWith("rsa:") && privKey && hasWebCrypto()) {
       const dec = await window.crypto.subtle.decrypt(
         { name: "RSA-OAEP" },
@@ -147,13 +118,10 @@ async function decryptPrivateFields(encStr, privKey) {
 }
 
 async function unlockAdminCrypto(password) {
-  const norm = String(password || "").trim().toLowerCase();
   if (!hasWebCrypto()) {
-    if (norm === "sdn2027") {
-      return { privKey: null, adminToken: "" };
-    }
-    throw new Error("bad_password");
+    throw new Error("secure_context_required");
   }
+  const norm = String(password || "").trim().toLowerCase();
   const baseKey = await window.crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(norm),
@@ -203,7 +171,7 @@ async function sha256Hex(str) {
 }
 
 // ============================================================================
-// Deterministic Event-Log Reducer (zero overwrites, zero lost registrations!)
+// Deterministic Event-Log Reducer (idempotent, zero overwrites, zero data loss)
 // ============================================================================
 async function reduceEventLog(archiveObj, events) {
   const baseRegistrations = Array.isArray(archiveObj)
@@ -221,11 +189,19 @@ async function reduceEventLog(archiveObj, events) {
     if (Number(r.number) > maxNumber) maxNumber = Number(r.number);
   }
 
-  const sorted = [...(events || [])]
-    .filter((ev) => ev && ev.op && ev.id)
-    .sort((a, b) => (a.ts || 0) - (b.ts || 0) || String(a.id).localeCompare(String(b.id)));
+  // Deduplicate identical events before sorting
+  const dedupMap = new Map();
+  for (const ev of events || []) {
+    if (!ev || !ev.op || !ev.id) continue;
+    const k = `${ev.op}|${ev.id}|${ev.ts || 0}`;
+    dedupMap.set(k, ev);
+  }
 
-  // Pre-verify admin tokens once
+  const sorted = Array.from(dedupMap.values()).sort(
+    (a, b) => (a.ts || 0) - (b.ts || 0) || String(a.id).localeCompare(String(b.id))
+  );
+
+  // Verify admin tokens once
   const validTokens = new Set();
   for (const ev of sorted) {
     if (ev.at && !validTokens.has(ev.at)) {
@@ -234,7 +210,6 @@ async function reduceEventLog(archiveObj, events) {
     }
   }
 
-  // First collect any valid deletes in this event stream
   for (const ev of sorted) {
     if (ev.op === "delete" && validTokens.has(ev.at)) {
       deletedIds.add(ev.id);
@@ -320,7 +295,7 @@ function SudanFlag({ width = 46, height = 30, wave = false, className = "" }) {
 // ============================================================================
 // WhatsApp SVG Icon
 // ============================================================================
-function WhatsAppIcon({ size = 18 }) {
+function WhatsAppIcon({ size = 20 }) {
   return (
     <svg
       width={size}
@@ -336,17 +311,17 @@ function WhatsAppIcon({ size = 18 }) {
 }
 
 // ============================================================================
-// Telegram-Style Animated Sparkling Spoiler Veil
+// Telegram Photo-Spoiler Veil (blurred frosted color-cloud + twinkling star dust)
 // ============================================================================
-function TelegramSpoiler({ onClick, seed = 1 }) {
+function TelegramPhotoSpoiler({ onClick, seed = 1 }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    const width = 148;
-    const height = 28;
+    const width = 176;
+    const height = 34;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = width * dpr;
     canvas.height = height * dpr;
@@ -358,31 +333,53 @@ function TelegramSpoiler({ onClick, seed = 1 }) {
       return s / 233280;
     };
 
-    const particles = Array.from({ length: 62 }, () => ({
+    // Soft blurred color blobs simulating Telegram's blurred photo spoiler surface
+    const blobs = [
+      { x: width * 0.2, y: height * 0.45, r: 34, color: "rgba(99, 102, 241, 0.55)", dx: 0.16, dy: 0.08 },
+      { x: width * 0.55, y: height * 0.55, r: 38, color: "rgba(16, 185, 129, 0.45)", dx: -0.14, dy: 0.07 },
+      { x: width * 0.82, y: height * 0.42, r: 32, color: "rgba(210, 16, 52, 0.42)", dx: 0.12, dy: -0.09 },
+      { x: width * 0.4, y: height * 0.5, r: 30, color: "rgba(212, 175, 55, 0.38)", dx: -0.1, dy: -0.06 },
+    ];
+
+    // Dense sparkling white dust particles (Telegram media spoiler look)
+    const particles = Array.from({ length: 105 }, () => ({
       x: rand() * width,
       y: rand() * height,
-      r: 0.7 + rand() * 1.45,
-      vx: (rand() - 0.5) * 0.28,
-      vy: (rand() - 0.5) * 0.22,
+      r: 0.55 + rand() * 1.35,
+      vx: (rand() - 0.5) * 0.34,
+      vy: (rand() - 0.5) * 0.28,
       phase: rand() * Math.PI * 2,
-      speed: 0.04 + rand() * 0.06,
-      tint: rand() > 0.8 ? "#D4AF37" : rand() > 0.45 ? "#FFFFFF" : "#CBD5E1",
+      speed: 0.045 + rand() * 0.075,
     }));
 
+    let t = seed * 1.7;
     let rafId;
+
     const draw = () => {
+      t += 0.015;
       ctx.clearRect(0, 0, width, height);
-      const grad = ctx.createLinearGradient(0, 0, width, height);
-      grad.addColorStop(0, "rgba(30, 41, 59, 0.88)");
-      grad.addColorStop(0.5, "rgba(51, 65, 85, 0.9)");
-      grad.addColorStop(1, "rgba(30, 41, 59, 0.88)");
-      ctx.fillStyle = grad;
+
+      // Deep frosted glass background
+      ctx.fillStyle = "#1E293B";
       ctx.fillRect(0, 0, width, height);
 
-      ctx.fillStyle = "rgba(255,255,255,0.12)";
-      ctx.fillRect(14, 9, 44, 10);
-      ctx.fillRect(66, 9, 58, 10);
+      // Animated soft radial blurred color clouds (like a heavily blurred photo)
+      for (let i = 0; i < blobs.length; i++) {
+        const b = blobs[i];
+        const bx = b.x + Math.sin(t + i * 1.9) * 18;
+        const by = b.y + Math.cos(t * 1.2 + i) * 7;
+        const g = ctx.createRadialGradient(bx, by, 2, bx, by, b.r);
+        g.addColorStop(0, b.color);
+        g.addColorStop(1, "rgba(15, 23, 42, 0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, width, height);
+      }
 
+      // Frosted translucent veil over blobs
+      ctx.fillStyle = "rgba(15, 23, 42, 0.34)";
+      ctx.fillRect(0, 0, width, height);
+
+      // Sparkling white Telegram photo-spoiler dust
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         p.x += p.vx;
@@ -393,14 +390,15 @@ function TelegramSpoiler({ onClick, seed = 1 }) {
         if (p.y < 0) p.y = height;
         if (p.y > height) p.y = 0;
 
-        const alpha = 0.22 + 0.75 * ((Math.sin(p.phase) + 1) / 2);
+        const alpha = 0.12 + 0.86 * Math.pow((Math.sin(p.phase) + 1) / 2, 1.5);
         ctx.globalAlpha = alpha;
-        ctx.fillStyle = p.tint;
+        ctx.fillStyle = "#FFFFFF";
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+
       rafId = requestAnimationFrame(draw);
     };
 
@@ -413,20 +411,25 @@ function TelegramSpoiler({ onClick, seed = 1 }) {
       type="button"
       onClick={onClick}
       className="sdn-tg-spoiler"
-      title="الاسم مخفي — اضغط لإدخال كلمة سر الأدمن وإظهار الأسماء"
+      title="الاسم مخفي — اضغط لإدخال كلمة سر الأدمن"
+      aria-label="اسم مخفي"
     >
       <canvas ref={canvasRef} className="sdn-tg-canvas" />
-      <span className="sdn-tg-lock-tag" aria-hidden="true">
-        🔒 مخفي
+      <span className="sdn-tg-pill-overlay" aria-hidden="true">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+          <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+          <line x1="1" y1="1" x2="23" y2="23" />
+        </svg>
       </span>
     </button>
   );
 }
 
 // ============================================================================
-// Animated JavaScript Canvas Emblem for Letter "R" (Designer: rahamtallah)
+// Kinetic Animated "R" <-> "Rahamtallah" Emblem (Pure JS Canvas + Morph Loop)
 // ============================================================================
-function AnimatedRLogo() {
+function AnimatedRahamtallahSignature() {
   const canvasRef = useRef(null);
   const boostRef = useRef(0);
 
@@ -434,24 +437,26 @@ function AnimatedRLogo() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    const size = 84;
+    const width = 230;
+    const height = 74;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = size * dpr;
-    canvas.height = size * dpr;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
     ctx.scale(dpr, dpr);
 
-    const cx = size / 2;
-    const cy = size / 2;
-    const sparks = Array.from({ length: 20 }, (_, i) => ({
-      angle: (i / 20) * Math.PI * 2,
-      radius: 27 + (i % 3) * 4.5,
-      speed: (i % 2 === 0 ? 1 : -1) * (0.015 + (i % 4) * 0.005),
-      size: 1.4 + (i % 3) * 0.7,
+    const cx = width / 2;
+    const cy = height / 2;
+    const sparks = Array.from({ length: 24 }, (_, i) => ({
+      angle: (i / 24) * Math.PI * 2,
+      radiusX: 28 + (i % 4) * 16,
+      radiusY: 18 + (i % 3) * 7,
+      speed: (i % 2 === 0 ? 1 : -1) * (0.014 + (i % 5) * 0.004),
+      size: 1.2 + (i % 3) * 0.65,
       color:
         i % 4 === 0
           ? "#D21034"
           : i % 4 === 1
-          ? "#00A844"
+          ? "#22C55E"
           : i % 4 === 2
           ? "#F5D061"
           : "#FFFFFF",
@@ -460,79 +465,148 @@ function AnimatedRLogo() {
     let t = 0;
     let rafId;
 
+    // Smooth ease helper
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const smooth = (v) => {
+      const c = clamp01(v);
+      return c * c * (3 - 2 * c);
+    };
+
     const render = () => {
-      t += 0.025 + boostRef.current * 0.06;
-      boostRef.current *= 0.94;
-      ctx.clearRect(0, 0, size, size);
+      t += 0.018 + boostRef.current * 0.04;
+      boostRef.current *= 0.93;
 
-      const bg = ctx.createRadialGradient(cx, cy, 4, cx, cy, 40);
-      bg.addColorStop(0, "#1E293B");
-      bg.addColorStop(0.75, "#0B0F17");
-      bg.addColorStop(1, "#000000");
-      ctx.beginPath();
-      ctx.arc(cx, cy, 38, 0, Math.PI * 2);
-      ctx.fillStyle = bg;
-      ctx.fill();
+      ctx.clearRect(0, 0, width, height);
 
-      const arcColors = ["#D21034", "#FFFFFF", "#007229", "#D4AF37"];
-      arcColors.forEach((color, idx) => {
-        const start = t * 1.1 + idx * (Math.PI / 2);
-        ctx.beginPath();
-        ctx.arc(cx, cy, 35, start, start + Math.PI / 3.1);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2.4;
-        ctx.lineCap = "round";
-        ctx.stroke();
-      });
+      // 8-second cycle:
+      // 0.0 -> 0.42 : Glowing kinetic "R" inside rotating Sudan ring
+      // 0.42 -> 0.52 : Cross-fade to "Rahamtallah"
+      // 0.52 -> 0.88 : Shimmering "Rahamtallah" appears clearly
+      // 0.88 -> 1.00 : Cross-fade back to "R"
+      const cycle = (t * 0.14) % 1;
+      let rAlpha = 0;
+      let wordAlpha = 0;
 
-      ctx.save();
-      ctx.setLineDash([4, 6]);
-      ctx.beginPath();
-      ctx.arc(cx, cy, 27, -t * 0.9, -t * 0.9 + Math.PI * 2);
-      ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      ctx.restore();
+      if (cycle < 0.40) {
+        rAlpha = 1;
+        wordAlpha = 0;
+      } else if (cycle < 0.52) {
+        const p = smooth((cycle - 0.40) / 0.12);
+        rAlpha = 1 - p;
+        wordAlpha = p;
+      } else if (cycle < 0.88) {
+        rAlpha = 0;
+        wordAlpha = 1;
+      } else {
+        const p = smooth((cycle - 0.88) / 0.12);
+        rAlpha = p;
+        wordAlpha = 1 - p;
+      }
 
+      // Orbiting kinetic sparks around whichever form is active
       for (const sp of sparks) {
-        sp.angle += sp.speed * (1 + boostRef.current * 3.5);
-        const r = sp.radius + Math.sin(t * 2 + sp.angle) * 2;
-        const x = cx + Math.cos(sp.angle) * r;
-        const y = cy + Math.sin(sp.angle) * r;
+        sp.angle += sp.speed * (1 + boostRef.current * 3);
+        const rx = sp.radiusX * (0.55 + wordAlpha * 0.65);
+        const ry = sp.radiusY;
+        const x = cx + Math.cos(sp.angle) * rx;
+        const y = cy + Math.sin(sp.angle) * ry;
         ctx.beginPath();
         ctx.arc(x, y, sp.size, 0, Math.PI * 2);
         ctx.fillStyle = sp.color;
-        ctx.globalAlpha = 0.55 + 0.45 * Math.sin(t * 3 + sp.angle);
+        ctx.globalAlpha = 0.35 + 0.55 * ((Math.sin(t * 3 + sp.angle) + 1) / 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
 
-      ctx.save();
-      ctx.translate(cx, cy + 1);
-      const scalePulse = 1 + Math.sin(t * 2.2) * 0.055 + boostRef.current * 0.14;
-      const tilt = Math.sin(t * 1.4) * 0.06;
-      ctx.scale(scalePulse, scalePulse);
-      ctx.rotate(tilt);
+      // PHASE 1: Animated Rotating "R" Emblem
+      if (rAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = rAlpha;
+        const scaleR = 0.85 + 0.15 * rAlpha + Math.sin(t * 2.5) * 0.045 + boostRef.current * 0.1;
+        ctx.translate(cx, cy);
+        ctx.scale(scaleR, scaleR);
 
-      const textGrad = ctx.createLinearGradient(-14, -18, 16, 18);
-      textGrad.addColorStop(0, "#FFF6D6");
-      textGrad.addColorStop(0.45, "#F2C94C");
-      textGrad.addColorStop(0.75, "#D21034");
-      textGrad.addColorStop(1, "#00A844");
+        // Dark glowing emblem circle
+        const bg = ctx.createRadialGradient(0, 0, 3, 0, 0, 32);
+        bg.addColorStop(0, "#1E293B");
+        bg.addColorStop(1, "#05070B");
+        ctx.beginPath();
+        ctx.arc(0, 0, 30, 0, Math.PI * 2);
+        ctx.fillStyle = bg;
+        ctx.fill();
 
-      ctx.shadowColor = "rgba(242, 201, 76, 0.75)";
-      ctx.shadowBlur = 12 + Math.sin(t * 3) * 4;
-      ctx.font = "900 36px 'Cairo', 'Segoe UI', system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = textGrad;
-      ctx.fillText("R", 0, 1);
+        // Rotating Sudan-colored arcs around R
+        const arcColors = ["#D21034", "#FFFFFF", "#007229", "#D4AF37"];
+        arcColors.forEach((col, idx) => {
+          const st = t * 1.4 + idx * (Math.PI / 2);
+          ctx.beginPath();
+          ctx.arc(0, 0, 28, st, st + Math.PI / 3);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2.3;
+          ctx.lineCap = "round";
+          ctx.stroke();
+        });
 
-      ctx.shadowBlur = 0;
-      ctx.lineWidth = 0.9;
-      ctx.strokeStyle = "rgba(255,255,255,0.75)";
-      ctx.strokeText("R", 0, 1);
-      ctx.restore();
+        // Glowing kinetic Letter "R"
+        const gradR = ctx.createLinearGradient(-12, -16, 14, 16);
+        gradR.addColorStop(0, "#FFF7D6");
+        gradR.addColorStop(0.5, "#F2C94C");
+        gradR.addColorStop(0.8, "#D21034");
+        gradR.addColorStop(1, "#22C55E");
+
+        ctx.shadowColor = "rgba(242, 201, 76, 0.8)";
+        ctx.shadowBlur = 12;
+        ctx.font = "900 32px 'Cairo', 'Segoe UI', system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = gradR;
+        ctx.fillText("R", 0, 1);
+
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = "rgba(255,255,255,0.75)";
+        ctx.strokeText("R", 0, 1);
+        ctx.restore();
+      }
+
+      // PHASE 2: Appearing & Shimmering "Rahamtallah"
+      if (wordAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = wordAlpha;
+        const scaleW = 0.9 + 0.1 * wordAlpha;
+        ctx.translate(cx, cy);
+        ctx.scale(scaleW, scaleW);
+
+        // Moving golden shimmer gradient across "Rahamtallah"
+        const shimmerShift = Math.sin(t * 2.2) * 55;
+        const gradW = ctx.createLinearGradient(-90 + shimmerShift, 0, 90 + shimmerShift, 0);
+        gradW.addColorStop(0, "#FDE68A");
+        gradW.addColorStop(0.35, "#FFFFFF");
+        gradW.addColorStop(0.65, "#4ADE80");
+        gradW.addColorStop(1, "#F5D061");
+
+        ctx.shadowColor = "rgba(212, 175, 55, 0.65)";
+        ctx.shadowBlur = 14;
+        ctx.font = "900 24px 'Cairo', 'Segoe UI', system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = gradW;
+        ctx.fillText("Rahamtallah", 0, 1);
+
+        // Subtle underline glow
+        const lineW = 132 * wordAlpha;
+        const ulGrad = ctx.createLinearGradient(-lineW / 2, 0, lineW / 2, 0);
+        ulGrad.addColorStop(0, "rgba(210,16,52,0)");
+        ulGrad.addColorStop(0.3, "#D21034");
+        ulGrad.addColorStop(0.5, "#D4AF37");
+        ulGrad.addColorStop(0.7, "#22C55E");
+        ulGrad.addColorStop(1, "rgba(34,197,94,0)");
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = ulGrad;
+        ctx.fillRect(-lineW / 2, 18, lineW, 2);
+
+        ctx.restore();
+      }
 
       rafId = requestAnimationFrame(render);
     };
@@ -551,10 +625,9 @@ function AnimatedRLogo() {
         boostRef.current = 0.9;
       }}
       className="sdn-r-logo-btn"
-      title="بصمة المصمم rahamtallah — اضغط لتحفيز الحركة"
-      aria-label="شعار حرف R المتحرك للمصمم rahamtallah"
+      aria-label="Rahamtallah"
     >
-      <canvas ref={canvasRef} style={{ width: 84, height: 84, display: "block" }} />
+      <canvas ref={canvasRef} style={{ width: 230, height: 74, display: "block" }} />
     </button>
   );
 }
@@ -573,8 +646,8 @@ function safeLoadJSON(key, fallback) {
   }
 }
 
-function buildWhatsAppUrl(message) {
-  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+function buildDirectWhatsAppUrl(message) {
+  return `https://wa.me/${WA_TARGET}?text=${encodeURIComponent(message)}`;
 }
 
 function buildWhatsAppShareUrl(message) {
@@ -599,18 +672,23 @@ function formatArabicTime(iso) {
 // Main Component: SudanOpenDay
 // ============================================================================
 export default function SudanOpenDay() {
-  // Persisted registrations (cloud-synced + cached locally)
+  // Persisted registrations
   const [registrations, setRegistrations] = useState(() =>
     safeLoadJSON(STORAGE_KEY, [])
   );
-  // Current user's own locked local copy: { id, name, comment }
+  // Current user's own locked local entry: { id, name, comment }
   const [myLocalReg, setMyLocalReg] = useState(() =>
     safeLoadJSON(MY_REG_KEY, null)
   );
-  // Pending offline ops queue (flushed automatically when online)
-  const pendingOpsRef = useRef(safeLoadJSON(PENDING_OPS_KEY, []));
 
-  // Cloud sync state
+  // Offline queue + 24h local event journal (guarantees edits survive instant refresh!)
+  const pendingOpsRef = useRef(safeLoadJSON(PENDING_OPS_KEY, []));
+  const recentLocalOpsRef = useRef(
+    safeLoadJSON(RECENT_OPS_KEY, []).filter(
+      (ev) => ev && Date.now() - (ev.ts || 0) < 24 * 60 * 60 * 1000
+    )
+  );
+
   const [syncState, setSyncState] = useState("جاري المزامنة...");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -624,8 +702,8 @@ export default function SudanOpenDay() {
 
   // Admin State + Decrypted Cache
   const [isAdmin, setIsAdmin] = useState(false);
-  const [adminCreds, setAdminCreds] = useState(null); // { privKey, adminToken }
-  const [decryptedMap, setDecryptedMap] = useState({}); // id -> { name, comment }
+  const [adminCreds, setAdminCreds] = useState(null);
+  const [decryptedMap, setDecryptedMap] = useState({});
   const [showPassModal, setShowPassModal] = useState(false);
   const [passInput, setPassInput] = useState("");
   const [passError, setPassError] = useState("");
@@ -652,7 +730,6 @@ export default function SudanOpenDay() {
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // Countdown to Saturday 09/01/2027 12:00 Besançon
   const [countdown, setCountdown] = useState({
     days: 0,
     hours: 0,
@@ -661,7 +738,6 @@ export default function SudanOpenDay() {
     started: false,
   });
 
-  // Refs for latest archive & live events
   const archiveBaseRef = useRef({ registrations: [], lastNumber: 0, deletedIds: [] });
   const liveEventsRef = useRef([]);
   const [lastAssignedNum, setLastAssignedNum] = useState(0);
@@ -698,10 +774,11 @@ export default function SudanOpenDay() {
     return () => clearInterval(iv);
   }, []);
 
-  // Recompute merged registrations from archive + live events + pending offline ops
+  // Recompute merged state from archive + live cloud + local 24h journal + pending queue
   const recomputeState = async () => {
     const combinedEvents = [
       ...liveEventsRef.current,
+      ...recentLocalOpsRef.current,
       ...pendingOpsRef.current,
     ];
     const reduced = await reduceEventLog(archiveBaseRef.current, combinedEvents);
@@ -715,18 +792,22 @@ export default function SudanOpenDay() {
     return reduced.registrations;
   };
 
-  // Publish one event to ntfy.sh with automatic offline queue fallback
+  // Publish event to ntfy.sh + persist immediately in 24h local journal so refresh NEVER loses it
   const publishEvent = async (ev) => {
-    // Optimistically apply immediately so UI feels instant
+    // 1. Save immediately in local recent journal + pending queue
+    recentLocalOpsRef.current = [...recentLocalOpsRef.current, ev].filter(
+      (item) => Date.now() - (item.ts || 0) < 24 * 60 * 60 * 1000
+    );
     pendingOpsRef.current = [...pendingOpsRef.current, ev];
     try {
+      localStorage.setItem(RECENT_OPS_KEY, JSON.stringify(recentLocalOpsRef.current));
       localStorage.setItem(PENDING_OPS_KEY, JSON.stringify(pendingOpsRef.current));
     } catch {
       // ignore
     }
     await recomputeState();
 
-    // Send to ntfy.sh cloud log
+    // 2. Push to real-time cloud channel
     try {
       const res = await fetch(NTFY_BASE_URL, {
         method: "POST",
@@ -750,12 +831,11 @@ export default function SudanOpenDay() {
         return true;
       }
     } catch {
-      setSyncState("محفوظ محلياً (سيُرسل تلقائياً عند عودة الإنترنت)");
+      setSyncState("محفوظ محلياً (سيُزامن تلقائياً عند عودة الإنترنت)");
     }
     return false;
   };
 
-  // Flush any queued offline events when connection returns
   const flushPendingOps = async () => {
     if (!pendingOpsRef.current.length) return;
     const queue = [...pendingOpsRef.current];
@@ -784,40 +864,31 @@ export default function SudanOpenDay() {
     }
   };
 
-  // Pull permanent GitHub archive + recent ntfy.sh live events
+  // Pull permanent relative archive (./data/registrations.json) + real-time cloud events
   const syncFromCloud = async (includeArchive = true) => {
     try {
       if (includeArchive) {
-        let fetched = null;
         try {
-          const rRaw = await fetch(`${ARCHIVE_RAW_URL}?t=${Date.now()}`, {
+          const rArchive = await fetch(`${ARCHIVE_REL_URL}?t=${Date.now()}`, {
             cache: "no-store",
           });
-          if (rRaw.ok) fetched = await rRaw.json();
-        } catch {
-          // fallback to GitHub API
-        }
-        if (!fetched) {
-          try {
-            const rApi = await fetch(ARCHIVE_API_URL, {
-              headers: { Accept: "application/vnd.github.v3.raw" },
-              cache: "no-store",
-            });
-            if (rApi.ok) fetched = await rApi.json();
-          } catch {
-            // ignore
+          if (rArchive.ok) {
+            const fetched = await rArchive.json();
+            if (fetched && Array.isArray(fetched.registrations)) {
+              archiveBaseRef.current = {
+                registrations: fetched.registrations,
+                lastNumber: Number(fetched.lastNumber) || 0,
+                deletedIds: Array.isArray(fetched.deletedIds)
+                  ? fetched.deletedIds
+                  : [],
+              };
+            }
           }
-        }
-        if (fetched && Array.isArray(fetched.registrations)) {
-          archiveBaseRef.current = {
-            registrations: fetched.registrations,
-            lastNumber: Number(fetched.lastNumber) || 0,
-            deletedIds: Array.isArray(fetched.deletedIds) ? fetched.deletedIds : [],
-          };
+        } catch {
+          // offline or local preview
         }
       }
 
-      // Fetch recent live events from ntfy.sh (last 12h)
       const rLive = await fetch(`${NTFY_BASE_URL}/json?poll=1&since=all`, {
         cache: "no-store",
       });
@@ -833,7 +904,7 @@ export default function SudanOpenDay() {
               if (ev && ev.op && ev.id) parsed.push(ev);
             }
           } catch {
-            // skip malformed lines
+            // ignore malformed
           }
         }
         liveEventsRef.current = parsed;
@@ -843,11 +914,12 @@ export default function SudanOpenDay() {
       await recomputeState();
       setSyncState("متصل ومزامن لحظياً ✓");
     } catch {
+      await recomputeState();
       setSyncState("وضع محلي (سيتم التزامن تلقائياً)");
     }
   };
 
-  // Initial sync + real-time EventSource stream + safety polling every 12s
+  // Initial sync + real-time EventSource stream + periodic safety polling
   useEffect(() => {
     let active = true;
     syncFromCloud(true);
@@ -882,13 +954,20 @@ export default function SudanOpenDay() {
     }
 
     const onOnline = () => syncFromCloud(true);
+    const onStorage = (e) => {
+      if (e.key === RECENT_OPS_KEY || e.key === STORAGE_KEY) {
+        recentLocalOpsRef.current = safeLoadJSON(RECENT_OPS_KEY, []);
+        recomputeState();
+      }
+    };
     window.addEventListener("online", onOnline);
+    window.addEventListener("storage", onStorage);
 
     const pollIv = setInterval(() => {
       if (active && document.visibilityState !== "hidden") {
         syncFromCloud(false);
       }
-    }, 12000);
+    }, 10000);
 
     const archiveIv = setInterval(() => {
       if (active && document.visibilityState !== "hidden") {
@@ -900,12 +979,13 @@ export default function SudanOpenDay() {
       active = false;
       if (es) es.close();
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("storage", onStorage);
       clearInterval(pollIv);
       clearInterval(archiveIv);
     };
   }, []);
 
-  // Decrypt all entries automatically whenever Admin is unlocked or registrations update
+  // Decrypt entries whenever Admin is unlocked or list changes
   useEffect(() => {
     if (!isAdmin || !adminCreds) return;
     let cancelled = false;
@@ -929,7 +1009,6 @@ export default function SudanOpenDay() {
     };
   }, [isAdmin, adminCreds, registrations]);
 
-  // Persist user's own local registration metadata
   useEffect(() => {
     try {
       if (myLocalReg) {
@@ -942,7 +1021,6 @@ export default function SudanOpenDay() {
     }
   }, [myLocalReg]);
 
-  // Next automatic sequential number
   const nextNumber = useMemo(() => {
     const maxFromList = registrations.reduce(
       (max, item) => (item.number > max ? item.number : max),
@@ -951,7 +1029,6 @@ export default function SudanOpenDay() {
     return Math.max(maxFromList, lastAssignedNum) + 1;
   }, [registrations, lastAssignedNum]);
 
-  // Current user's own locked registration merged with cloud data
   const myRegistration = useMemo(() => {
     if (!myLocalReg?.id) return null;
     const found = registrations.find((r) => r.id === myLocalReg.id);
@@ -964,7 +1041,6 @@ export default function SudanOpenDay() {
     };
   }, [registrations, myLocalReg, isAdmin, decryptedMap]);
 
-  // Helper to get decrypted display info for Admin
   const getDecrypted = (reg) => {
     if (isAdmin) {
       const d = decryptedMap[`${reg.id}:${reg.enc}`];
@@ -976,7 +1052,6 @@ export default function SudanOpenDay() {
     return { name: "", comment: "" };
   };
 
-  // Live statistics
   const stats = useMemo(() => {
     let totalAdults = 0;
     let totalChildren = 0;
@@ -1022,7 +1097,6 @@ export default function SudanOpenDay() {
     };
   }, [registrations]);
 
-  // Filtered registrations
   const displayedRegistrations = useMemo(() => {
     return registrations.filter((r) => {
       if (isAdmin) {
@@ -1045,7 +1119,6 @@ export default function SudanOpenDay() {
     });
   }, [registrations, isAdmin, filterMode, searchQuery, decryptedMap]);
 
-  // Public Registration Submit
   const handleConfirmRegistration = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -1059,7 +1132,6 @@ export default function SudanOpenDay() {
 
     setIsSubmitting(true);
     try {
-      // Pull fresh state right before creating entry so sequential number is exact
       await syncFromCloud(false);
 
       const adults = Math.max(1, Math.min(30, parseInt(adultsInput, 10) || 1));
@@ -1086,15 +1158,14 @@ export default function SudanOpenDay() {
       setChildrenInput(0);
       setCommentInput("");
       setJustConfirmed(true);
-      showToast("تم تأكيد حضورك وحفظه سحابياً بنجاح! 🇸🇩");
+      showToast("تم تأكيد حضورك وحفظه ومزامنته بنجاح! 🇸🇩");
     } catch {
-      setFormError("حدث خطأ مؤقت، يرجى المحاولة مرة أخرى.");
+      setFormError("يرجى فتح الرابط عبر المتصفح (HTTPS) لإتمام التسجيل المشفّر.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Admin Unlock (accepts sdn2027 in any case: sdn2027 / SDN2027 / Sdn2027)
   const handleAdminUnlock = async (e) => {
     e.preventDefault();
     if (unlocking) return;
@@ -1106,7 +1177,7 @@ export default function SudanOpenDay() {
       setIsAdmin(true);
       setShowPassModal(false);
       setPassInput("");
-      showToast("مرحباً أيها الأدمن — تم فك التشفير وفتح جميع الصلاحيات ✓");
+      showToast("تم فتح لوحة الأدمن وإظهار جميع الأسماء والتعليقات ✓");
     } catch {
       setPassError("كلمة السر غير صحيحة، حاول مرة أخرى.");
     } finally {
@@ -1123,7 +1194,6 @@ export default function SudanOpenDay() {
     showToast("تم قفل وضع الأدمن وإخفاء الأسماء 🔒", "info");
   };
 
-  // Admin: Toggle Attendance Check-in ("كوش الحضور")
   const handleTogglePresent = async (reg) => {
     if (!isAdmin || !adminCreds) return;
     const nextPresent = !reg.present;
@@ -1138,7 +1208,6 @@ export default function SudanOpenDay() {
     await publishEvent(ev);
   };
 
-  // Admin: Open Edit Modal
   const openEditModal = (reg) => {
     if (!isAdmin) return;
     const dec = getDecrypted(reg);
@@ -1149,7 +1218,6 @@ export default function SudanOpenDay() {
     setEditComment(dec.comment || "");
   };
 
-  // Admin: Save Edit
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!isAdmin || !adminCreds || !editingReg) return;
@@ -1169,10 +1237,9 @@ export default function SudanOpenDay() {
     };
     await publishEvent(ev);
     setEditingReg(null);
-    showToast("تم حفظ التعديلات ومزامنتها ✓");
+    showToast("تم حفظ التعديلات ومزامنتها مباشرة ✓");
   };
 
-  // Admin: Delete Entry
   const handleDeleteReg = async (reg) => {
     if (!isAdmin || !adminCreds) return;
     const dec = getDecrypted(reg);
@@ -1188,10 +1255,9 @@ export default function SudanOpenDay() {
     };
     await publishEvent(ev);
     if (myLocalReg?.id === reg.id) setMyLocalReg(null);
-    showToast(`تم حذف التسجيل #${reg.number}`, "info");
+    showToast(`تم حذف التسجيل #${reg.number} ومزامنته`, "info");
   };
 
-  // Admin: Manual Add Attendee
   const handleManualAdd = async (e) => {
     e.preventDefault();
     if (!isAdmin || !adminCreds) return;
@@ -1221,7 +1287,6 @@ export default function SudanOpenDay() {
     showToast("تمت إضافة الحضور ومزامنته بنجاح ✓");
   };
 
-  // Admin: Copy Attendance Summary Report for WhatsApp
   const handleCopyReport = async () => {
     const lines = [
       "🇸🇩 *تقرير حضور اليوم السوداني المفتوح - بيزنسون*",
@@ -1248,11 +1313,10 @@ export default function SudanOpenDay() {
       await navigator.clipboard.writeText(reportText);
       showToast("تم نسخ التقرير الكامل — جاهز للصق في واتساب 📋");
     } catch {
-      window.open(buildWhatsAppUrl(reportText), "_blank");
+      window.open(buildDirectWhatsAppUrl(reportText), "_blank");
     }
   };
 
-  // Admin: Export decrypted JSON Backup
   const handleExportBackup = () => {
     const exportData = registrations.map((r) => {
       const d = getDecrypted(r);
@@ -1279,14 +1343,19 @@ export default function SudanOpenDay() {
     showToast("تم تنزيل نسخة احتياطية كاملة (JSON) 💾");
   };
 
-  // Pre-filled WhatsApp messages
-  const shareInvitationMsg = `🇸🇩 *دعوة عامة — اليوم السوداني المفتوح بمدينة بيزنسون*\n\nيتشرف المكتب التنفيذي للجمعية السودانية بمدينة بيزنسون بدعوة جميع السودانيين والسودانيات بالمدينة لحضور:\n✨ *اليوم السوداني المفتوح* ✨\nيوم يجمعنا كلّنا... أهلاً وأحباباً\n\n📅 *التاريخ:* السبت 9 يناير 2027 (09/01/2027)\n⏰ *الوقت:* من 12 ظهراً حتى 10 مساءً (12:00 - 22:00)\n📍 *المكان:* SALLE BATTANT — 48 rue Battant - Besançon\n\n👇 *لتأكيد حضورك وعدد أفراد عائلتك اضغط هنا:*\n${PUBLIC_PAGE_URL}\n\nحبابكم عشرة 🇸🇩\nأمانة الإعلام بالجمعية السودانية بمدينة بيزنسون`;
+  // Dynamic current URL (never hardcodes personal site/username)
+  const currentShareUrl =
+    typeof window !== "undefined" && window.location.protocol.startsWith("http")
+      ? window.location.href.split("#")[0]
+      : "";
+
+  const shareInvitationMsg = `🇸🇩 *اليوم السوداني المفتوح — الجمعية السودانية بمدينة بيزنسون*\n✨ الدعوة عامة — يوم يجمعنا كلّنا... أهلاً وأحباباً ✨\n\n📅 *التاريخ:* السبت 9 يناير 2027 (09/01/2027)\n⏰ *الوقت:* من 12 ظهراً حتى 10 مساءً (12:00 - 22:00)\n📍 *المكان:* SALLE BATTANT — 48 rue Battant - Besançon\n\n👇 *لتأكيد حضورك وعدد أفراد عائلتك اضغط هنا:*\n${currentShareUrl}\n\nحبابكم عشرة 🇸🇩\nأمانة الإعلام بالجمعية السودانية بمدينة بيزنسون`;
 
   const generalWhatsAppMsg =
-    "السلام عليكم أستاذ rahamtall1h، أود التواصل بخصوص تأكيد أو تعديل الحضور لفعالية اليوم السوداني المفتوح بمدينة بيزنسون (09/01/2027).";
+    "السلام عليكم، أود التواصل بخصوص تأكيد أو تعديل الحضور لفعالية اليوم السوداني المفتوح بمدينة بيزنسون (09/01/2027).";
 
   const myModifyWhatsAppMsg = myRegistration
-    ? `السلام عليكم أستاذ ${DESIGNER_HANDLE}،\nلقد أكدت حضوري في فعالية *اليوم السوداني المفتوح - بيزنسون*:\n• رقم التسجيل: #${
+    ? `السلام عليكم،\nلقد أكدت حضوري في فعالية *اليوم السوداني المفتوح - بيزنسون*:\n• رقم التسجيل: #${
         myRegistration.number
       }\n• الاسم: ${myRegistration.name}\n• عدد البالغين: ${
         myRegistration.adults
@@ -1315,7 +1384,7 @@ export default function SudanOpenDay() {
       )}
 
       {/* ================================================================ */}
-      {/* HERO & INVITATION HEADER                                         */}
+      {/* HERO HEADER                                                      */}
       {/* ================================================================ */}
       <header className="sdn-hero">
         <div className="sdn-hero-pattern" aria-hidden="true" />
@@ -1353,11 +1422,6 @@ export default function SudanOpenDay() {
             <div className="sdn-open-invite-badge">✨ الدعوة عامة ✨</div>
             <SudanFlag width={58} height={38} wave />
           </div>
-
-          <p className="sdn-invitation-lead">
-            يتشرف المكتب التنفيذي للجمعية السودانية بمدينة بيزنسون بدعوة جميع
-            السودانيين والسودانيات بالمدينة لحضور
-          </p>
 
           <h1 className="sdn-main-title">اليوم السوداني المفتوح</h1>
 
@@ -1399,7 +1463,7 @@ export default function SudanOpenDay() {
               className="sdn-btn sdn-btn-whatsapp-outline"
             >
               <WhatsAppIcon size={18} />
-              <span>مشاركة الدعوة على واتساب</span>
+              <span>مشاركة الدعوة</span>
             </a>
           </div>
         </div>
@@ -1460,33 +1524,6 @@ export default function SudanOpenDay() {
         </section>
 
         {/* ================================================================ */}
-        {/* PROGRAM SEGMENTS (فقرات البرنامج)                                */}
-        {/* ================================================================ */}
-        <section className="sdn-section">
-          <div className="sdn-section-head">
-            <div className="sdn-section-title-wrap">
-              <SudanFlag width={30} height={20} />
-              <h2>فقرات البرنامج</h2>
-            </div>
-            <span className="sdn-section-sub">أجواء سودانية أصيلة طوال اليوم</span>
-          </div>
-
-          <div className="sdn-program-grid">
-            {PROGRAM_ITEMS.map((item, idx) => (
-              <article
-                key={idx}
-                className="sdn-program-card"
-                style={{ borderTopColor: item.accent }}
-              >
-                <div className="sdn-program-icon">{item.icon}</div>
-                <h3>{item.title}</h3>
-                <p>{item.desc}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        {/* ================================================================ */}
         {/* REGISTRATION & ATTENDANCE CONFIRMATION SECTION                   */}
         {/* ================================================================ */}
         <section id="register-section" className="sdn-section">
@@ -1496,7 +1533,7 @@ export default function SudanOpenDay() {
                 <h2 className="sdn-register-title">تأكيد الحضور وتسجيل العائلة</h2>
                 <p className="sdn-register-subtitle">
                   بضغطة بسيطة سجّل اسمك وعدد أفراد عائلتك ليظهر رقمك التسلسلي
-                  ويُحفظ مباشرة في السحابة دون فقدان
+                  ويُحفظ مباشرة دون فقدان
                 </p>
               </div>
 
@@ -1548,24 +1585,22 @@ export default function SudanOpenDay() {
                 </div>
 
                 <div className="sdn-lock-warning">
-                  <div className="sdn-lock-warning-text">
-                    🔒 <strong>التسجيل مقفل لحماية البيانات:</strong> بعد تأكيد
-                    الاسم وعدد أفراد العائلة لا يمكن التعديل مباشرة إلا عبر
-                    التواصل مع الأدمن على واتساب.
-                  </div>
-
-                  <a
-                    href={buildWhatsAppUrl(myModifyWhatsAppMsg)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="sdn-btn sdn-btn-whatsapp sdn-btn-full"
-                  >
-                    <WhatsAppIcon size={20} />
-                    <span>
-                      طلب تعديل أو تأكيد عبر واتساب — {DESIGNER_HANDLE} (
-                      <span dir="ltr">{WHATSAPP_DISPLAY}</span>)
+                  <div className="sdn-lock-warning-row">
+                    <span className="sdn-lock-warning-text">
+                      🔒 <strong>التسجيل مقفل:</strong> لطلب أي تعديل أو استفسار،
+                      تواصل مباشرة عبر أيقونة واتساب:
                     </span>
-                  </a>
+                    <a
+                      href={buildDirectWhatsAppUrl(myModifyWhatsAppMsg)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="sdn-wa-icon-btn sdn-wa-icon-btn-lg"
+                      title="طلب تعديل عبر واتساب"
+                      aria-label="طلب تعديل عبر واتساب"
+                    >
+                      <WhatsAppIcon size={24} />
+                    </a>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -1666,12 +1701,12 @@ export default function SudanOpenDay() {
 
                 {formError && <div className="sdn-form-error">⚠️ {formError}</div>}
 
-                {/* Confirm Button + Direct WhatsApp Button Right Beside It */}
-                <div className="sdn-submit-row">
+                {/* Confirm Button + Pure WhatsApp Icon Button Right Beside It */}
+                <div className="sdn-submit-row-compact">
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="sdn-btn sdn-btn-confirm"
+                    className="sdn-btn sdn-btn-confirm sdn-submit-main"
                   >
                     <span>
                       {isSubmitting
@@ -1681,23 +1716,20 @@ export default function SudanOpenDay() {
                   </button>
 
                   <a
-                    href={buildWhatsAppUrl(generalWhatsAppMsg)}
+                    href={buildDirectWhatsAppUrl(generalWhatsAppMsg)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="sdn-btn sdn-btn-whatsapp"
-                    title="للتأكيد أو التعديل عبر واتساب الأدمن"
+                    className="sdn-wa-icon-btn sdn-wa-icon-btn-form"
+                    title="طلب تعديل أو تأكيد عبر واتساب"
+                    aria-label="طلب تعديل عبر واتساب"
                   >
-                    <WhatsAppIcon size={19} />
-                    <span>
-                      واتساب {DESIGNER_HANDLE} (<span dir="ltr">{WHATSAPP_DISPLAY}</span>)
-                    </span>
+                    <WhatsAppIcon size={25} />
                   </a>
                 </div>
 
                 <p className="sdn-lock-hint">
-                  ℹ️ تنبيه: بعد الضغط على <strong>تأكيد الحضور</strong> يتم حفظ
-                  وتثبيت اسمك وعدد العائلة فوراً ومزامنتها، ولا يمكن تعديلها إلا
-                  عبر زر واتساب المباشر للأدمن.
+                  ℹ️ بعد الضغط على <strong>تأكيد الحضور</strong> يتم تثبيت
+                  تسجيلك ولا يمكن تعديله إلا عبر التواصل بأيقونة واتساب.
                 </p>
               </form>
             )}
@@ -1705,7 +1737,7 @@ export default function SudanOpenDay() {
         </section>
 
         {/* ================================================================ */}
-        {/* ATTENDEES LIST + TELEGRAM SPOILER + ADMIN CHECK-IN (كوش الحضور) */}
+        {/* ATTENDEES LIST + TELEGRAM PHOTO-SPOILER + ADMIN CHECK-IN         */}
         {/* ================================================================ */}
         <section className="sdn-section" aria-label="كشف المسجلين والحضور">
           <div className="sdn-card">
@@ -1718,7 +1750,7 @@ export default function SudanOpenDay() {
                 <p className="sdn-list-desc">
                   {isAdmin
                     ? "وضع الأدمن مفتوح: يمكنك رؤية جميع الأسماء والتعليقات وعمل (كوش ✓) للحضور والتعديل والحذف."
-                    : "حفاظاً على الخصوصية، الأسماء مشفّرة ومخفية بنمط تلغرام — يرى كل مسجل اسمه ورقمه فقط، وإظهار الأسماء يفتح بكلمة سر الأدمن."}
+                    : "الأسماء مخفية بتأثير إخفاء تلغرام — يظهر لك اسمك ورقمك فقط ولا تظهر أسماء الآخرين إلا للأدمن."}
                 </p>
               </div>
 
@@ -1893,7 +1925,7 @@ export default function SudanOpenDay() {
                               )}
                             </span>
                           ) : (
-                            <TelegramSpoiler
+                            <TelegramPhotoSpoiler
                               seed={reg.number}
                               onClick={() => {
                                 setPassError("");
@@ -2012,10 +2044,41 @@ export default function SudanOpenDay() {
             </div>
           </div>
         </section>
+
+        {/* ================================================================ */}
+        {/* EXECUTIVE OFFICE & SECRETARIATS (أمانات المكتب التنفيذي)         */}
+        {/* ================================================================ */}
+        <section className="sdn-section" aria-label="المكتب التنفيذي وأمانات الجمعية">
+          <div className="sdn-card sdn-exec-card">
+            <div className="sdn-section-head">
+              <div className="sdn-section-title-wrap">
+                <SudanFlag width={30} height={20} />
+                <h2>المكتب التنفيذي وأمانات الجمعية</h2>
+              </div>
+              <span className="sdn-section-sub">الجمعية السودانية بمدينة بيزنسون</span>
+            </div>
+
+            <div className="sdn-exec-grid">
+              {EXECUTIVE_OFFICES.map((member, idx) => (
+                <div
+                  key={idx}
+                  className={`sdn-exec-item ${idx === 0 ? "sdn-exec-president" : ""}`}
+                  style={{ borderRightColor: member.accent }}
+                >
+                  <div className="sdn-exec-icon">{member.icon}</div>
+                  <div className="sdn-exec-text">
+                    <span className="sdn-exec-role">{member.role}</span>
+                    <strong className="sdn-exec-name">{member.name}</strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       </main>
 
       {/* ================================================================ */}
-      {/* OFFICIAL CLOSING & DESIGNER SIGNATURE FOOTER                     */}
+      {/* OFFICIAL CLOSING & ANIMATED R / RAHAMTALLAH + WHATSAPP ICON ONLY */}
       {/* ================================================================ */}
       <footer className="sdn-footer">
         <div className="sdn-container">
@@ -2030,29 +2093,25 @@ export default function SudanOpenDay() {
             </p>
           </div>
 
-          {/* Designer Signature: rahamtallah + Animated JS Letter R */}
+          {/* Animated R <-> Rahamtallah + Pure WhatsApp Icon ONLY (no label, no number) */}
           <div className="sdn-designer-bar">
-            <AnimatedRLogo />
-            <div className="sdn-designer-info">
-              <span className="sdn-designer-label">بصمة المصمم</span>
-              <strong className="sdn-designer-name">{DESIGNER_NAME}</strong>
-              <a
-                href={buildWhatsAppUrl(generalWhatsAppMsg)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="sdn-designer-wa"
-              >
-                <WhatsAppIcon size={14} />
-                <span>{DESIGNER_HANDLE}</span>
-                <span dir="ltr">{WHATSAPP_DISPLAY}</span>
-              </a>
-            </div>
+            <AnimatedRahamtallahSignature />
+            <a
+              href={buildDirectWhatsAppUrl(generalWhatsAppMsg)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="sdn-wa-icon-btn sdn-wa-icon-btn-footer"
+              title="تواصل عبر واتساب"
+              aria-label="تواصل عبر واتساب"
+            >
+              <WhatsAppIcon size={24} />
+            </a>
           </div>
         </div>
       </footer>
 
       {/* ================================================================ */}
-      {/* MODAL 1: ADMIN PASSWORD PROMPT (sdn2027 case-insensitive)        */}
+      {/* MODAL 1: ADMIN PASSWORD PROMPT                                   */}
       {/* ================================================================ */}
       {showPassModal && (
         <div
@@ -2301,8 +2360,8 @@ export default function SudanOpenDay() {
             </div>
             <div className="sdn-modal-body">
               <p className="sdn-modal-desc">
-                جميع التسجيلات متزامنة لحظياً بين جميع الأجهزة ومحفوظة تلقائياً
-                في السحابة والأرشيف الدائم كل 20 دقيقة دون أي فقدان للبيانات.
+                جميع التسجيلات والتعديلات متزامنة لحظياً بين جميع الأجهزة ومحفوظة
+                تلقائياً حتى عند تحديث الصفحة.
               </p>
               <div className="sdn-backup-row">
                 <button
@@ -2332,7 +2391,7 @@ export default function SudanOpenDay() {
 }
 
 // ============================================================================
-// Embedded Styles (Self-contained, zero external CSS framework needed)
+// Embedded Styles (Self-contained, fast, zero external CSS dependencies)
 // ============================================================================
 const CSS_STYLES = `
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap');
@@ -2418,7 +2477,7 @@ const CSS_STYLES = `
     radial-gradient(circle at 88% 22%, rgba(0, 114, 41, 0.34), transparent 46%),
     linear-gradient(155deg, #0B0F14 0%, #161C24 52%, #0E1F16 100%);
   color: #FFFFFF;
-  padding: 20px 0 44px;
+  padding: 20px 0 42px;
   border-bottom: 4px solid var(--gold);
   overflow: hidden;
 }
@@ -2500,14 +2559,6 @@ const CSS_STYLES = `
   box-shadow: 0 4px 16px rgba(212, 175, 55, 0.35);
 }
 
-.sdn-invitation-lead {
-  max-width: 680px;
-  margin: 0 auto 10px;
-  font-size: 1.04rem;
-  color: #E2E8F0;
-  font-weight: 600;
-}
-
 .sdn-main-title {
   margin: 6px 0 8px;
   font-size: clamp(2rem, 6vw, 3.25rem);
@@ -2570,6 +2621,38 @@ const CSS_STYLES = `
   flex-wrap: wrap;
 }
 
+/* Pure WhatsApp Icon-Only Circular/Rounded Button */
+.sdn-wa-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #25D366, #128C7E);
+  color: #FFFFFF;
+  text-decoration: none;
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(37, 211, 102, 0.35);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  flex-shrink: 0;
+}
+.sdn-wa-icon-btn:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 10px 24px rgba(37, 211, 102, 0.48);
+}
+.sdn-wa-icon-btn-form {
+  width: 54px;
+  height: 50px;
+}
+.sdn-wa-icon-btn-lg {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+}
+.sdn-wa-icon-btn-footer {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+
 .sdn-btn {
   display: inline-flex;
   align-items: center;
@@ -2585,17 +2668,9 @@ const CSS_STYLES = `
   text-decoration: none;
   transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
 }
-.sdn-btn:disabled {
-  opacity: 0.7;
-  cursor: wait;
-}
-.sdn-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  filter: brightness(1.04);
-}
-.sdn-btn:active:not(:disabled) {
-  transform: translateY(0);
-}
+.sdn-btn:disabled { opacity: 0.7; cursor: wait; }
+.sdn-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.04); }
+.sdn-btn:active:not(:disabled) { transform: translateY(0); }
 
 .sdn-btn-primary {
   background: linear-gradient(135deg, #D21034, #A60B28);
@@ -2607,12 +2682,6 @@ const CSS_STYLES = `
   background: linear-gradient(135deg, #007229, #059669);
   color: #FFFFFF;
   box-shadow: 0 8px 20px rgba(0, 114, 41, 0.3);
-}
-
-.sdn-btn-whatsapp {
-  background: linear-gradient(135deg, #16A34A, #128C7E);
-  color: #FFFFFF;
-  box-shadow: 0 6px 16px rgba(18, 140, 126, 0.28);
 }
 
 .sdn-btn-whatsapp-outline {
@@ -2630,26 +2699,11 @@ const CSS_STYLES = `
 .sdn-btn-dark { background: #18181B; color: #FFFFFF; }
 .sdn-btn-green { background: #007229; color: #FFFFFF; }
 .sdn-btn-red { background: #D21034; color: #FFFFFF; }
-.sdn-btn-light {
-  background: #F4F4F5;
-  color: #18181B;
-  border: 1px solid #D4D4D8;
-}
-.sdn-btn-sm {
-  padding: 8px 13px;
-  font-size: 0.85rem;
-  border-radius: 10px;
-}
-.sdn-btn-full { width: 100%; }
+.sdn-btn-light { background: #F4F4F5; color: #18181B; border: 1px solid #D4D4D8; }
+.sdn-btn-sm { padding: 8px 13px; font-size: 0.85rem; border-radius: 10px; }
 
-.sdn-main {
-  padding-top: 26px;
-  padding-bottom: 32px;
-}
-
-.sdn-section {
-  margin-bottom: 26px;
-}
+.sdn-main { padding-top: 26px; padding-bottom: 32px; }
+.sdn-section { margin-bottom: 26px; }
 
 .sdn-section-head {
   display: flex;
@@ -2657,26 +2711,12 @@ const CSS_STYLES = `
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
-.sdn-section-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.sdn-section-title-wrap h2 {
-  margin: 0;
-  font-size: 1.35rem;
-  font-weight: 900;
-}
-
-.sdn-section-sub {
-  font-size: 0.88rem;
-  color: var(--muted);
-  font-weight: 600;
-}
+.sdn-section-title-wrap { display: flex; align-items: center; gap: 10px; }
+.sdn-section-title-wrap h2 { margin: 0; font-size: 1.32rem; font-weight: 900; }
+.sdn-section-sub { font-size: 0.88rem; color: var(--muted); font-weight: 700; }
 
 .sdn-info-grid {
   display: grid;
@@ -2694,10 +2734,7 @@ const CSS_STYLES = `
   gap: 14px;
   box-shadow: 0 4px 16px rgba(17, 19, 21, 0.04);
 }
-
-.sdn-info-card-wide {
-  grid-column: 1 / -1;
-}
+.sdn-info-card-wide { grid-column: 1 / -1; }
 
 .sdn-info-icon {
   width: 50px;
@@ -2710,24 +2747,9 @@ const CSS_STYLES = `
   flex-shrink: 0;
 }
 
-.sdn-info-label {
-  font-size: 0.82rem;
-  color: var(--muted);
-  font-weight: 700;
-}
-
-.sdn-info-value {
-  font-size: 1.08rem;
-  font-weight: 900;
-  color: var(--text);
-}
-
-.sdn-info-sub {
-  font-size: 0.86rem;
-  color: var(--muted);
-  font-weight: 700;
-  text-align: right;
-}
+.sdn-info-label { font-size: 0.82rem; color: var(--muted); font-weight: 700; }
+.sdn-info-value { font-size: 1.08rem; font-weight: 900; color: var(--text); }
+.sdn-info-sub { font-size: 0.86rem; color: var(--muted); font-weight: 700; text-align: right; }
 
 .sdn-map-link {
   display: inline-block;
@@ -2739,26 +2761,6 @@ const CSS_STYLES = `
 }
 .sdn-map-link:hover { text-decoration: underline; }
 
-.sdn-program-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
-}
-
-.sdn-program-card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-top: 4px solid var(--red);
-  border-radius: 16px;
-  padding: 18px 16px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
-  transition: transform 0.16s ease;
-}
-.sdn-program-card:hover { transform: translateY(-3px); }
-.sdn-program-icon { font-size: 1.8rem; margin-bottom: 8px; }
-.sdn-program-card h3 { margin: 0 0 6px; font-size: 1.04rem; font-weight: 900; }
-.sdn-program-card p { margin: 0; font-size: 0.88rem; color: var(--muted); }
-
 .sdn-card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -2767,9 +2769,7 @@ const CSS_STYLES = `
   box-shadow: 0 10px 30px rgba(17, 19, 21, 0.06);
 }
 
-.sdn-register-card {
-  border-top: 5px solid var(--green);
-}
+.sdn-register-card { border-top: 5px solid var(--green); }
 
 .sdn-register-header {
   display: flex;
@@ -2794,20 +2794,8 @@ const CSS_STYLES = `
   box-shadow: 0 6px 18px rgba(17, 19, 21, 0.18);
 }
 
-.sdn-next-num-label {
-  display: block;
-  font-size: 0.76rem;
-  color: #FDE68A;
-  font-weight: 700;
-}
-
-.sdn-next-num-val {
-  display: block;
-  font-size: 1.75rem;
-  font-weight: 900;
-  line-height: 1.15;
-  color: #FFFFFF;
-}
+.sdn-next-num-label { display: block; font-size: 0.76rem; color: #FDE68A; font-weight: 700; }
+.sdn-next-num-val { display: block; font-size: 1.75rem; font-weight: 900; line-height: 1.15; color: #FFFFFF; }
 
 .sdn-form { display: flex; flex-direction: column; gap: 16px; }
 .sdn-field { display: flex; flex-direction: column; gap: 6px; }
@@ -2868,13 +2856,7 @@ const CSS_STYLES = `
   gap: 8px;
 }
 
-.sdn-counter-box label {
-  font-size: 0.88rem;
-  font-weight: 800;
-  color: #334155;
-  text-align: center;
-}
-
+.sdn-counter-box label { font-size: 0.88rem; font-weight: 800; color: #334155; text-align: center; }
 .sdn-stepper { display: flex; align-items: center; gap: 16px; }
 
 .sdn-step-btn {
@@ -2895,13 +2877,7 @@ const CSS_STYLES = `
 .sdn-step-btn:hover { background: var(--green); }
 .sdn-step-btn:active { transform: scale(0.95); }
 
-.sdn-step-val {
-  min-width: 34px;
-  text-align: center;
-  font-size: 1.4rem;
-  font-weight: 900;
-  color: var(--text);
-}
+.sdn-step-val { min-width: 34px; text-align: center; font-size: 1.4rem; font-weight: 900; color: var(--text); }
 
 .sdn-family-preview {
   display: flex;
@@ -2917,18 +2893,14 @@ const CSS_STYLES = `
   font-size: 0.92rem;
 }
 
-.sdn-submit-row {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  gap: 12px;
+.sdn-submit-row-compact {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
 }
+.sdn-submit-main { flex: 1; }
 
-.sdn-lock-hint {
-  margin: 0;
-  font-size: 0.84rem;
-  color: var(--muted);
-  text-align: center;
-}
+.sdn-lock-hint { margin: 0; font-size: 0.84rem; color: var(--muted); text-align: center; }
 
 .sdn-form-error {
   background: #FEF2F2;
@@ -3010,16 +2982,21 @@ const CSS_STYLES = `
 }
 
 .sdn-lock-warning {
-  padding: 16px 18px;
+  padding: 14px 18px;
   background: #F0FDF4;
   border-top: 1px solid #BBF7D0;
+}
+
+.sdn-lock-warning-row {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
 }
 
 .sdn-lock-warning-text { font-size: 0.9rem; color: #14532D; }
 
+/* Attendees List */
 .sdn-list-header {
   display: flex;
   align-items: flex-start;
@@ -3048,13 +3025,7 @@ const CSS_STYLES = `
 }
 
 .sdn-list-desc { margin: 0; font-size: 0.88rem; color: var(--muted); max-width: 580px; }
-
-.sdn-list-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
+.sdn-list-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .sdn-admin-bar {
   background: #F8FAFC;
@@ -3092,20 +3063,9 @@ const CSS_STYLES = `
 .sdn-pill.active { background: #111315; color: #FDE68A; border-color: #111315; }
 
 .sdn-progress-wrap { display: flex; flex-direction: column; gap: 6px; }
-.sdn-progress-labels {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.86rem;
-  color: #334155;
-}
+.sdn-progress-labels { display: flex; align-items: center; justify-content: space-between; font-size: 0.86rem; color: #334155; }
 .sdn-progress-track { height: 10px; background: #E2E8F0; border-radius: 999px; overflow: hidden; }
-.sdn-progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #007229, #22C55E);
-  border-radius: 999px;
-  transition: width 0.35s ease;
-}
+.sdn-progress-fill { height: 100%; background: linear-gradient(90deg, #007229, #22C55E); border-radius: 999px; transition: width 0.35s ease; }
 
 .sdn-attendees-list { display: flex; flex-direction: column; gap: 10px; }
 
@@ -3139,11 +3099,7 @@ const CSS_STYLES = `
   transition: all 0.15s ease;
 }
 .sdn-coche-btn:hover { border-color: var(--green); }
-.sdn-coche-btn.checked {
-  background: var(--green);
-  border-color: var(--green);
-  box-shadow: 0 4px 10px rgba(0, 114, 41, 0.3);
-}
+.sdn-coche-btn.checked { background: var(--green); border-color: var(--green); box-shadow: 0 4px 10px rgba(0, 114, 41, 0.3); }
 
 .sdn-row-num {
   min-width: 44px;
@@ -3197,32 +3153,36 @@ const CSS_STYLES = `
   border-radius: 999px;
 }
 
+/* Telegram Photo-Spoiler Style Pill */
 .sdn-tg-spoiler {
   position: relative;
   display: inline-flex;
   align-items: center;
-  border: none;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.25);
   padding: 0;
-  border-radius: 8px;
+  border-radius: 12px;
   overflow: hidden;
   cursor: pointer;
   vertical-align: middle;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
 }
 
-.sdn-tg-canvas { width: 148px; height: 28px; display: block; }
+.sdn-tg-canvas { width: 176px; height: 34px; display: block; }
 
-.sdn-tg-lock-tag {
+.sdn-tg-pill-overlay {
   position: absolute;
-  inset: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
+  color: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.74rem;
-  font-weight: 800;
-  color: rgba(255, 255, 255, 0.92);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
   pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 .sdn-row-meta {
@@ -3269,6 +3229,7 @@ const CSS_STYLES = `
 .sdn-empty-state { text-align: center; padding: 36px 16px; color: var(--muted); }
 .sdn-empty-icon { font-size: 2.4rem; margin-bottom: 8px; }
 
+/* Live Summary Panel */
 .sdn-summary-panel {
   background: linear-gradient(145deg, #111315 0%, #1C232D 100%);
   color: #FFFFFF;
@@ -3352,18 +3313,75 @@ const CSS_STYLES = `
   flex-wrap: wrap;
   font-size: 0.9rem;
 }
+.sdn-tally-present { background: rgba(0, 114, 41, 0.25); border: 1px solid rgba(74, 222, 128, 0.35); color: #DCFCE7; }
+.sdn-tally-absent { background: rgba(210, 16, 52, 0.18); border: 1px solid rgba(248, 113, 113, 0.35); color: #FEE2E2; }
 
-.sdn-tally-present {
-  background: rgba(0, 114, 41, 0.25);
-  border: 1px solid rgba(74, 222, 128, 0.35);
-  color: #DCFCE7;
-}
-.sdn-tally-absent {
-  background: rgba(210, 16, 52, 0.18);
-  border: 1px solid rgba(248, 113, 113, 0.35);
-  color: #FEE2E2;
+/* Executive Office Secretariats Section */
+.sdn-exec-card {
+  border-top: 5px solid var(--gold);
 }
 
+.sdn-exec-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.sdn-exec-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: #FAF8F4;
+  border: 1px solid #E4E4E7;
+  border-right: 4px solid var(--green);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.sdn-exec-item:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(17, 19, 21, 0.06);
+}
+
+.sdn-exec-president {
+  grid-column: 1 / -1;
+  background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
+  border-color: #FCD34D;
+  justify-content: center;
+}
+
+.sdn-exec-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid #E4E4E7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  flex-shrink: 0;
+}
+
+.sdn-exec-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sdn-exec-role {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.sdn-exec-name {
+  font-size: 1rem;
+  font-weight: 900;
+  color: var(--text);
+}
+
+/* Footer */
 .sdn-footer {
   background: #0B0F14;
   color: #FFFFFF;
@@ -3373,7 +3391,7 @@ const CSS_STYLES = `
 
 .sdn-closing-box {
   text-align: center;
-  padding-bottom: 26px;
+  padding-bottom: 24px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
@@ -3389,12 +3407,11 @@ const CSS_STYLES = `
 .sdn-media-office { margin: 0; font-size: 1rem; color: #CBD5E1; font-weight: 700; }
 
 .sdn-designer-bar {
-  margin-top: 24px;
+  margin-top: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 14px;
 }
 
 .sdn-r-logo-btn {
@@ -3402,34 +3419,11 @@ const CSS_STYLES = `
   border: none;
   padding: 0;
   cursor: pointer;
-  border-radius: 50%;
   transition: transform 0.2s ease;
 }
-.sdn-r-logo-btn:hover { transform: scale(1.06); }
+.sdn-r-logo-btn:hover { transform: scale(1.04); }
 
-.sdn-designer-info { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.sdn-designer-label { font-size: 0.78rem; color: #94A3B8; font-weight: 700; }
-
-.sdn-designer-name {
-  font-size: 1.3rem;
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  background: linear-gradient(90deg, #FDE68A, #FFFFFF, #4ADE80);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.sdn-designer-wa {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #86EFAC;
-  font-size: 0.84rem;
-  font-weight: 700;
-  text-decoration: none;
-}
-.sdn-designer-wa:hover { text-decoration: underline; }
-
+/* Modals */
 .sdn-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -3479,16 +3473,15 @@ const CSS_STYLES = `
 .sdn-backup-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
 @media (max-width: 820px) {
-  .sdn-program-grid { grid-template-columns: repeat(2, 1fr); }
   .sdn-summary-grid { grid-template-columns: repeat(2, 1fr); }
-  .sdn-submit-row { grid-template-columns: 1fr; }
+  .sdn-exec-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
 @media (max-width: 600px) {
   .sdn-info-grid,
   .sdn-counters-row,
-  .sdn-meeting-tally { grid-template-columns: 1fr; }
-  .sdn-program-grid { grid-template-columns: 1fr; }
+  .sdn-meeting-tally,
+  .sdn-exec-grid { grid-template-columns: 1fr; }
   .sdn-card { padding: 18px 14px; }
   .sdn-row { flex-wrap: wrap; }
   .sdn-search-input { max-width: 100%; }
