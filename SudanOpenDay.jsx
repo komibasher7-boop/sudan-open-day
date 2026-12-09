@@ -374,7 +374,7 @@ function WhatsAppIcon({ size = 20 }) {
 // ============================================================================
 // Telegram Photo-Spoiler Veil (blurred frosted color-cloud + twinkling star dust)
 // ============================================================================
-function TelegramPhotoSpoiler({ onClick, seed = 1 }) {
+function TelegramPhotoSpoiler({ onClick, seed = 1, isAdmin = false, regNumber = null }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -467,21 +467,38 @@ function TelegramPhotoSpoiler({ onClick, seed = 1 }) {
     return () => cancelAnimationFrame(rafId);
   }, [seed]);
 
+  const displayNum = regNumber ?? seed;
+
   return (
     <button
       type="button"
       onClick={onClick}
-      className="sdn-tg-spoiler"
-      title="الاسم مخفي — اضغط لإدخال كلمة سر الأدمن"
-      aria-label="اسم مخفي"
+      className={`sdn-tg-spoiler ${isAdmin ? "sdn-tg-spoiler-admin" : ""}`}
+      title={
+        isAdmin
+          ? `اضغط لفتح اسم المسجل #${displayNum} فقط`
+          : `الاسم مخفي — اضغط لإدخال كود الأدمن لفتح اسم المسجل #${displayNum} فقط`
+      }
+      aria-label={
+        isAdmin
+          ? `فتح اسم المسجل #${displayNum}`
+          : `اسم مخفي رقم #${displayNum} — اضغط لفتحه بكود الأدمن`
+      }
     >
       <canvas ref={canvasRef} className="sdn-tg-canvas" />
       <span className="sdn-tg-pill-overlay" aria-hidden="true">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-          <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-          <line x1="1" y1="1" x2="23" y2="23" />
-        </svg>
+        {isAdmin ? (
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        ) : (
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+            <line x1="1" y1="1" x2="23" y2="23" />
+          </svg>
+        )}
       </span>
     </button>
   );
@@ -955,10 +972,14 @@ export default function SudanOpenDay() {
   const [formError, setFormError] = useState("");
   const [justConfirmed, setJustConfirmed] = useState(false);
 
-  // Admin State + Decrypted Cache
+  // Admin State + Decrypted Cache + Per-Name Reveal Control
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminCreds, setAdminCreds] = useState(null);
   const [decryptedMap, setDecryptedMap] = useState({});
+  const [revealAllNames, setRevealAllNames] = useState(false);
+  const [revealedIds, setRevealedIds] = useState(() => new Set());
+  const [hiddenIds, setHiddenIds] = useState(() => new Set());
+  const [pendingRevealTarget, setPendingRevealTarget] = useState(null);
   const [showPassModal, setShowPassModal] = useState(false);
   const [passInput, setPassInput] = useState("");
   const [passError, setPassError] = useState("");
@@ -1470,6 +1491,79 @@ export default function SudanOpenDay() {
     return { name: "", comment: "" };
   };
 
+  const isRegRevealedByAdmin = (regId) =>
+    isAdmin && (revealAllNames ? !hiddenIds.has(regId) : revealedIds.has(regId));
+
+  const adminRevealedCount = useMemo(() => {
+    if (!isAdmin) return 0;
+    let count = 0;
+    for (const r of registrations) {
+      if (revealAllNames ? !hiddenIds.has(r.id) : revealedIds.has(r.id)) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [isAdmin, registrations, revealAllNames, revealedIds, hiddenIds]);
+
+  const allNamesRevealed =
+    isAdmin &&
+    (registrations.length > 0
+      ? adminRevealedCount === registrations.length
+      : revealAllNames && hiddenIds.size === 0);
+
+  const openAdminPassModal = (targetReg = null) => {
+    setPassError("");
+    setPendingRevealTarget(
+      targetReg ? { id: targetReg.id, number: targetReg.number } : null
+    );
+    setShowPassModal(true);
+  };
+
+  const closeAdminPassModal = () => {
+    setShowPassModal(false);
+    setPendingRevealTarget(null);
+    setPassError("");
+  };
+
+  const handleToggleRevealSingle = (reg) => {
+    if (!isAdmin) {
+      openAdminPassModal(reg);
+      return;
+    }
+    const currentlyRevealed = isRegRevealedByAdmin(reg.id);
+    if (revealAllNames) {
+      setHiddenIds((prev) => {
+        const next = new Set(prev);
+        if (currentlyRevealed) next.add(reg.id);
+        else next.delete(reg.id);
+        return next;
+      });
+    } else {
+      setRevealedIds((prev) => {
+        const next = new Set(prev);
+        if (currentlyRevealed) next.delete(reg.id);
+        else next.add(reg.id);
+        return next;
+      });
+    }
+  };
+
+  const handleRevealAllNames = () => {
+    if (!isAdmin) return;
+    setRevealAllNames(true);
+    setHiddenIds(new Set());
+    setRevealedIds(new Set());
+    showToast("تم فتح جميع الأسماء والتعليقات ✓");
+  };
+
+  const handleHideAllNames = () => {
+    if (!isAdmin) return;
+    setRevealAllNames(false);
+    setRevealedIds(new Set());
+    setHiddenIds(new Set());
+    showToast("تم إخفاء جميع الأسماء — اضغط على أي اسم لفتحه بمفرده 🙈", "info");
+  };
+
   const stats = useMemo(() => {
     let totalAdults = 0;
     let totalChildren = 0;
@@ -1693,11 +1787,24 @@ export default function SudanOpenDay() {
       const creds = await unlockAdminCrypto(passInput);
       setAdminCreds(creds);
       setIsAdmin(true);
+      setRevealAllNames(false);
+      setHiddenIds(new Set());
+      if (pendingRevealTarget?.id) {
+        setRevealedIds(new Set([pendingRevealTarget.id]));
+        showToast(
+          `تم فتح الاسم #${pendingRevealTarget.number} فقط — بقية الأسماء مخفية حتى تضغط «فتح جميع الأسماء» ✓`
+        );
+      } else {
+        setRevealedIds(new Set());
+        showToast(
+          "تم دخول الأدمن — الأسماء مخفية؛ اضغط على أي اسم لفتحه بمفرده أو اضغط «فتح جميع الأسماء» ✓"
+        );
+      }
+      setPendingRevealTarget(null);
       setShowPassModal(false);
       setPassInput("");
-      showToast("تم فتح لوحة الأدمن وإظهار جميع الأسماء والتعليقات ✓");
     } catch {
-      setPassError("كلمة السر غير صحيحة، حاول مرة أخرى.");
+      setPassError("كود الأدمن غير صحيح، حاول مرة أخرى.");
     } finally {
       setUnlocking(false);
     }
@@ -1707,9 +1814,13 @@ export default function SudanOpenDay() {
     setIsAdmin(false);
     setAdminCreds(null);
     setDecryptedMap({});
+    setRevealAllNames(false);
+    setRevealedIds(new Set());
+    setHiddenIds(new Set());
+    setPendingRevealTarget(null);
     setSearchQuery("");
     setFilterMode("all");
-    showToast("تم قفل وضع الأدمن وإخفاء الأسماء 🔒", "info");
+    showToast("تم قفل وضع الأدمن وإخفاء جميع الأسماء 🔒", "info");
   };
 
   const handleTogglePresent = async (reg) => {
@@ -1774,8 +1885,10 @@ export default function SudanOpenDay() {
   const handleDeleteReg = async (reg) => {
     if (!isAdmin || !adminCreds) return;
     const dec = getDecrypted(reg);
+    const labelSuffix =
+      isRegRevealedByAdmin(reg.id) && dec.name ? ` (${dec.name})` : "";
     const ok = window.confirm(
-      `هل أنت متأكد من حذف تسجيل رقم #${reg.number} (${dec.name || ""})؟`
+      `هل أنت متأكد من حذف تسجيل رقم #${reg.number}${labelSuffix}؟`
     );
     if (!ok) return;
     const ev = {
@@ -1989,10 +2102,7 @@ export default function SudanOpenDay() {
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  setPassError("");
-                  setShowPassModal(true);
-                }}
+                onClick={() => openAdminPassModal(null)}
                 className="sdn-admin-pill"
               >
                 🔐 دخول الأدمن
@@ -2320,8 +2430,10 @@ export default function SudanOpenDay() {
                 </h2>
                 <p className="sdn-list-desc">
                   {isAdmin
-                    ? "وضع الأدمن مفتوح: يمكنك رؤية جميع الأسماء والتعليقات وعمل كوش (تأكيد الحضور وحضور الفعالية) والتعديل والحذف."
-                    : "الأسماء مخفية بتأثير إخفاء تلغرام — يظهر لك اسمك ورقمك فقط، ويمكن للعامة الضغط على كوش (تأكيد الحضور ✓)، أما كوش (حضور الفعالية) فهو متاح لمن لديه الكود فقط."}
+                    ? allNamesRevealed
+                      ? "وضع الأدمن مفتوح: جميع الأسماء ظاهرة حالياً — يمكنك إخفاء الكل أو إخفاء أي اسم بمفرده."
+                      : "وضع الأدمن مفتوح: الأسماء مخفية افتراضياً — اضغط على أي اسم لفتحه بمفرده دون فتح الكل، أو اضغط «فتح جميع الأسماء»."
+                    : "الأسماء مخفية بتأثير إخفاء تلغرام — يمكن للأدمن فتح أي اسم بمفرده بالكود دون فتح الكل (يظهر لك اسمك ورقمك فقط)، ويمكن للعامة الضغط على كوش (تأكيد الحضور ✓)."}
                 </p>
               </div>
 
@@ -2329,16 +2441,30 @@ export default function SudanOpenDay() {
                 {!isAdmin ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      setPassError("");
-                      setShowPassModal(true);
-                    }}
+                    onClick={() => openAdminPassModal(null)}
                     className="sdn-btn sdn-btn-reveal"
                   >
-                    👁️ إظهار الأسماء (للأدمن)
+                    🔐 دخول الأدمن (لفتح الأسماء)
                   </button>
                 ) : (
                   <>
+                    {allNamesRevealed ? (
+                      <button
+                        type="button"
+                        onClick={handleHideAllNames}
+                        className="sdn-btn sdn-btn-sm sdn-btn-hide-all"
+                      >
+                        🙈 إخفاء جميع الأسماء
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleRevealAllNames}
+                        className="sdn-btn sdn-btn-sm sdn-btn-reveal"
+                      >
+                        👁️ فتح جميع الأسماء
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowAddModal(true)}
@@ -2382,6 +2508,35 @@ export default function SudanOpenDay() {
 
             {isAdmin && (
               <div className="sdn-admin-bar">
+                <div className="sdn-admin-reveal-strip">
+                  <span className="sdn-admin-reveal-status">
+                    {allNamesRevealed
+                      ? `👁️ جميع الأسماء مفتوحة حالياً (${registrations.length})`
+                      : adminRevealedCount > 0
+                      ? `🔓 مفتوح حالياً: ${adminRevealedCount} من ${registrations.length} اسم فقط (اضغط على أي اسم آخر لفتحه منفرداً)`
+                      : "🔒 جميع الأسماء مخفية — اضغط على أي اسم لفتحه بمفرده دون فتح الكل"}
+                  </span>
+                  <div className="sdn-admin-reveal-btns">
+                    {!allNamesRevealed && (
+                      <button
+                        type="button"
+                        onClick={handleRevealAllNames}
+                        className="sdn-mini-action-btn sdn-mini-action-reveal"
+                      >
+                        👁️ فتح جميع الأسماء
+                      </button>
+                    )}
+                    {adminRevealedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleHideAllNames}
+                        className="sdn-mini-action-btn sdn-mini-action-hide"
+                      >
+                        🙈 {allNamesRevealed ? "إخفاء الكل" : "إخفاء المفتوحة"}
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <div className="sdn-admin-controls">
                   <input
                     type="search"
@@ -2482,7 +2637,8 @@ export default function SudanOpenDay() {
               <div className="sdn-attendees-list">
                 {displayedRegistrations.map((reg) => {
                   const isMine = myLocalRegMap.has(reg.id);
-                  const canSeeName = isAdmin || isMine;
+                  const revealedByAdmin = isRegRevealedByAdmin(reg.id);
+                  const canSeeName = isMine || revealedByAdmin;
                   const dec = getDecrypted(reg);
                   const familyTotal =
                     (Number(reg.adults) || 0) + (Number(reg.children) || 0);
@@ -2506,13 +2662,15 @@ export default function SudanOpenDay() {
                             ) : (
                               <TelegramPhotoSpoiler
                                 seed={reg.number}
-                                onClick={() => {
-                                  setPassError("");
-                                  setShowPassModal(true);
-                                }}
+                                regNumber={reg.number}
+                                isAdmin={isAdmin}
+                                onClick={() => handleToggleRevealSingle(reg)}
                               />
                             )}
-                            {(isMine || reg.present || (isAdmin && reg.eventPresent)) && (
+                            {(isMine ||
+                              reg.present ||
+                              (isAdmin && reg.eventPresent) ||
+                              (isAdmin && !isMine)) && (
                               <div className="sdn-row-badges">
                                 {isMine && (
                                   <span className="sdn-mine-badge">تسجيلك</span>
@@ -2522,6 +2680,24 @@ export default function SudanOpenDay() {
                                 )}
                                 {isAdmin && reg.eventPresent && (
                                   <span className="sdn-present-chip">حضر الفعالية ✓</span>
+                                )}
+                                {isAdmin && !isMine && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleRevealSingle(reg)}
+                                    className={
+                                      revealedByAdmin
+                                        ? "sdn-hide-one-chip"
+                                        : "sdn-reveal-one-chip"
+                                    }
+                                    title={
+                                      revealedByAdmin
+                                        ? `إخفاء اسم المسجل #${reg.number}`
+                                        : `فتح اسم المسجل #${reg.number} فقط`
+                                    }
+                                  >
+                                    {revealedByAdmin ? "🙈 إخفاء الاسم" : "👁️ فتح الاسم"}
+                                  </button>
                                 )}
                               </div>
                             )}
@@ -2559,6 +2735,11 @@ export default function SudanOpenDay() {
                         <span className="sdn-meta-chip sdn-meta-total">
                           المجموع: {familyTotal}
                         </span>
+                        {isAdmin && !revealedByAdmin && reg.hasComment && (
+                          <span className="sdn-meta-chip sdn-meta-note-hidden">
+                            💬 ملاحظة (افتح الاسم لعرضها)
+                          </span>
+                        )}
                         {isAdmin && reg.eventCheckedInAt && (
                           <span className="sdn-checkin-time">
                             ⏱️ {formatArabicTime(reg.eventCheckedInAt)}
@@ -2566,7 +2747,7 @@ export default function SudanOpenDay() {
                         )}
                       </div>
 
-                      {isAdmin && dec.comment && dec.comment.trim() && (
+                      {revealedByAdmin && dec.comment && dec.comment.trim() && (
                         <div className="sdn-admin-comment">
                           <span>💬 تعليق خاص للأدمن:</span> {dec.comment}
                         </div>
@@ -2757,14 +2938,18 @@ export default function SudanOpenDay() {
       {showPassModal && (
         <div
           className="sdn-modal-backdrop"
-          onClick={() => setShowPassModal(false)}
+          onClick={closeAdminPassModal}
         >
           <div className="sdn-modal" onClick={(e) => e.stopPropagation()}>
             <div className="sdn-modal-head">
-              <h3>🔐 دخول الأدمن وإظهار الأسماء</h3>
+              <h3>
+                {pendingRevealTarget
+                  ? `🔐 فتح الاسم #${pendingRevealTarget.number} بالكود (للأدمن فقط)`
+                  : "🔐 دخول الأدمن بالكود"}
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowPassModal(false)}
+                onClick={closeAdminPassModal}
                 className="sdn-modal-close"
               >
                 ✕
@@ -2772,8 +2957,9 @@ export default function SudanOpenDay() {
             </div>
             <form onSubmit={handleAdminUnlock} className="sdn-modal-body">
               <p className="sdn-modal-desc">
-                أدخل كلمة سر الأدمن لفك تشفير وإظهار جميع الأسماء والتعليقات
-                وتفعيل كوش حضور الفعالية والتعديل والحذف.
+                {pendingRevealTarget
+                  ? `أدخل كود الأدمن لفتح اسم المسجل #${pendingRevealTarget.number} فقط دون فتح بقية الأسماء. يمكنك لاحقاً فتح أي اسم آخر بمفرده أو الضغط على «فتح جميع الأسماء».`
+                  : "أدخل كود الأدمن لتفعيل صلاحيات الإدارة. ستبقى جميع الأسماء مخفية افتراضياً، ويمكنك فتح أي اسم بمفرده بالضغط عليه أو الضغط على «فتح جميع الأسماء»."}
               </p>
               <input
                 type="password"
@@ -2782,7 +2968,7 @@ export default function SudanOpenDay() {
                   setPassInput(e.target.value);
                   if (passError) setPassError("");
                 }}
-                placeholder="أدخل كلمة السر..."
+                placeholder="أدخل كود الأدمن..."
                 autoFocus
                 className="sdn-input"
               />
@@ -2793,11 +2979,15 @@ export default function SudanOpenDay() {
                   disabled={unlocking}
                   className="sdn-btn sdn-btn-confirm"
                 >
-                  {unlocking ? "⏳ جاري الفتح..." : "🔓 فتح صلاحيات الأدمن"}
+                  {unlocking
+                    ? "⏳ جاري الفتح..."
+                    : pendingRevealTarget
+                    ? `🔓 فتح الاسم #${pendingRevealTarget.number} فقط`
+                    : "🔓 دخول الأدمن"}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowPassModal(false)}
+                  onClick={closeAdminPassModal}
                   className="sdn-btn sdn-btn-light"
                 >
                   إلغاء
@@ -4176,6 +4366,101 @@ const CSS_STYLES = `
   vertical-align: middle;
   max-width: 100%;
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+  transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.sdn-tg-spoiler:active { transform: scale(0.97); }
+.sdn-tg-spoiler-admin {
+  border: 1.5px solid rgba(212, 175, 55, 0.85);
+  box-shadow: 0 4px 14px rgba(212, 175, 55, 0.28);
+}
+.sdn-tg-spoiler-admin .sdn-tg-pill-overlay {
+  background: rgba(180, 83, 9, 0.82);
+  color: #FEF3C7;
+}
+
+.sdn-btn-hide-all {
+  background: #334155;
+  color: #F8FAFC;
+  border: 1px solid #475569;
+}
+.sdn-btn-hide-all:hover { background: #1E293B; }
+
+.sdn-admin-reveal-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
+  border: 1px solid #FCD34D;
+}
+.sdn-admin-reveal-status {
+  font-size: 0.83rem;
+  font-weight: 800;
+  color: #78350F;
+  line-height: 1.45;
+}
+.sdn-admin-reveal-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sdn-mini-action-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, opacity 0.12s ease;
+}
+.sdn-mini-action-btn:active { transform: scale(0.95); }
+.sdn-mini-action-reveal {
+  background: #111315;
+  color: #FDE68A;
+}
+.sdn-mini-action-hide {
+  background: #FFFFFF;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+}
+
+.sdn-reveal-one-chip,
+.sdn-hide-one-chip {
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+.sdn-reveal-one-chip:active,
+.sdn-hide-one-chip:active { transform: scale(0.94); }
+.sdn-reveal-one-chip {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #F59E0B;
+}
+.sdn-reveal-one-chip:hover { background: #FDE68A; }
+.sdn-hide-one-chip {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+.sdn-hide-one-chip:hover { background: #E2E8F0; }
+
+.sdn-meta-note-hidden {
+  background: #FFFBEB;
+  border-color: #FDE68A;
+  color: #92400E;
 }
 
 .sdn-tg-canvas { width: 176px; max-width: 100%; height: 34px; display: block; }
