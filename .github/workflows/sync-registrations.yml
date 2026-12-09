@@ -58,9 +58,11 @@ jobs:
             }
 
             const map = new Map();
+            const activeTripleHashes = new Map();
             for (const r of base) {
               if (!r || !r.id) continue;
               map.set(r.id, { ...r });
+              if (r.th) activeTripleHashes.set(r.th, r.id);
               if (Number(r.number) > maxNumber) maxNumber = Number(r.number);
             }
 
@@ -73,15 +75,30 @@ jobs:
               }
             }
 
+            for (const delId of deletedSet) {
+              const ex = map.get(delId);
+              if (ex) {
+                if (ex.th && activeTripleHashes.get(ex.th) === delId) {
+                  activeTripleHashes.delete(ex.th);
+                }
+                map.delete(delId);
+              }
+            }
+
             for (const ev of events) {
               const isAdminOp = Boolean(ev.at && sha256(ev.at) === ADMIN_TOKEN_SHA256);
               if (ev.op === "add") {
                 if (!map.has(ev.id) && !deletedSet.has(ev.id)) {
+                  const th = typeof ev.th === "string" ? ev.th : "";
+                  if (th && activeTripleHashes.has(th)) {
+                    continue;
+                  }
                   maxNumber += 1;
-                  map.set(ev.id, {
+                  const item = {
                     id: ev.id,
                     number: maxNumber,
                     enc: ev.enc || "",
+                    ...(th ? { th } : {}),
                     adults: isAdminOp
                       ? Math.max(1, parseInt(ev.adults, 10) || 1)
                       : Math.max(1, Math.min(30, parseInt(ev.adults, 10) || 1)),
@@ -94,7 +111,9 @@ jobs:
                     eventPresent: Boolean(ev.eventPresent && isAdminOp),
                     eventCheckedInAt: ev.eventPresent && isAdminOp ? (ev.eventCheckedInAt || new Date(ev.ts || Date.now()).toISOString()) : null,
                     createdAt: new Date(ev.ts || Date.now()).toISOString(),
-                  });
+                  };
+                  map.set(ev.id, item);
+                  if (th) activeTripleHashes.set(th, ev.id);
                 }
               } else if (ev.op === "checkin") {
                 const ex = map.get(ev.id);
@@ -111,23 +130,49 @@ jobs:
               } else if (ev.op === "edit" && isAdminOp) {
                 const ex = map.get(ev.id);
                 if (ex) {
+                  const nextTh = typeof ev.th === "string" ? ev.th : undefined;
+                  if (nextTh && activeTripleHashes.has(nextTh) && activeTripleHashes.get(nextTh) !== ev.id) {
+                    continue;
+                  }
+                  if (nextTh !== undefined) {
+                    if (ex.th && activeTripleHashes.get(ex.th) === ev.id) {
+                      activeTripleHashes.delete(ex.th);
+                    }
+                    if (nextTh) {
+                      ex.th = nextTh;
+                      activeTripleHashes.set(nextTh, ev.id);
+                    } else {
+                      delete ex.th;
+                    }
+                  }
                   if (ev.enc) ex.enc = ev.enc;
                   if (ev.adults !== undefined) ex.adults = Math.max(1, parseInt(ev.adults, 10) || 1);
                   if (ev.children !== undefined) ex.children = Math.max(0, parseInt(ev.children, 10) || 0);
                   if (ev.hasComment !== undefined) ex.hasComment = Boolean(ev.hasComment);
                 }
               } else if (ev.op === "delete" && isAdminOp) {
+                const ex = map.get(ev.id);
+                if (ex && ex.th && activeTripleHashes.get(ex.th) === ev.id) {
+                  activeTripleHashes.delete(ex.th);
+                }
                 map.delete(ev.id);
                 deletedSet.add(ev.id);
               }
             }
 
-            const merged = Array.from(map.values()).sort((a, b) => a.number - b.number);
+            const merged = Array.from(map.values())
+              .sort((a, b) =>
+                (Number(a.number) || 0) - (Number(b.number) || 0) ||
+                String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+                String(a.id).localeCompare(String(b.id))
+              )
+              .map((item, idx) => ({ ...item, number: idx + 1 }));
+            const nextLastNumber = merged.length;
             const nextDeleted = Array.from(deletedSet).sort();
 
             const unchanged =
               JSON.stringify(base) === JSON.stringify(merged) &&
-              (Number(current.lastNumber) || 0) === maxNumber &&
+              (Number(current.lastNumber) || 0) === nextLastNumber &&
               JSON.stringify(current.deletedIds || []) === JSON.stringify(nextDeleted);
 
             if (unchanged) {
@@ -139,12 +184,12 @@ jobs:
               event: current.event,
               date: current.date,
               updatedAt: new Date().toISOString(),
-              lastNumber: maxNumber,
+              lastNumber: nextLastNumber,
               deletedIds: nextDeleted,
               registrations: merged,
             };
             fs.writeFileSync(DATA_PATH, JSON.stringify(out, null, 2) + "\n", "utf8");
-            console.log("Updated archive with", merged.length, "registrations (lastNumber=" + maxNumber + ").");
+            console.log("Updated archive with", merged.length, "registrations (lastNumber=" + nextLastNumber + ").");
           }
 
           run().catch(e => { console.error(e); process.exit(1); });

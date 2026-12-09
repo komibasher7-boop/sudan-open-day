@@ -208,6 +208,42 @@ function normalizeArabicDigits(str) {
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
 }
 
+// Normalize Arabic/Latin name for accurate triple-name duplicate detection
+function normalizeNameForCompare(raw) {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "") // remove tashkeel & tatweel
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    // Unify common Sudanese/Arabic compound prefixes (e.g. "عبد الله" == "عبدالله")
+    .replace(/(^|\s)عبد\s+ال/g, "$1عبدال")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Returns normalized first 3 words when the name is triple (3+ words); "" otherwise
+function getTripleNameKey(raw) {
+  const norm = normalizeNameForCompare(raw);
+  if (!norm) return "";
+  const parts = norm.split(" ").filter(Boolean);
+  if (parts.length < 3) return "";
+  return parts.slice(0, 3).join(" ");
+}
+
+// Privacy-preserving one-way SHA-256 fingerprint of a normalized triple name
+async function computeTripleNameHash(raw) {
+  const tripleKey = getTripleNameKey(raw);
+  if (!tripleKey) return "";
+  return sha256Hex(`sdn2027:triple:${tripleKey}`);
+}
+
 function clampCount(raw, minVal, maxVal) {
   const parsed = parseInt(normalizeArabicDigits(raw), 10);
   const safe = Number.isFinite(parsed) ? parsed : minVal;
@@ -216,22 +252,25 @@ function clampCount(raw, minVal, maxVal) {
 }
 
 // ============================================================================
-// Deterministic Event-Log Reducer (idempotent, zero overwrites, zero data loss)
+// Deterministic Event-Log Reducer (idempotent, zero overwrites, zero data loss,
+// triple-name duplicate guard & automatic 1..N renumbering on delete)
 // ============================================================================
 async function reduceEventLog(archiveObj, events) {
   const baseRegistrations = Array.isArray(archiveObj)
     ? archiveObj
     : archiveObj?.registrations || [];
   const map = new Map();
+  const activeTripleHashes = new Map(); // th -> reg.id
   const deletedIds = new Set(
     Array.isArray(archiveObj?.deletedIds) ? archiveObj.deletedIds : []
   );
-  let maxNumber = Number(archiveObj?.lastNumber) || 0;
+  let seqCounter = Number(archiveObj?.lastNumber) || 0;
 
   for (const r of baseRegistrations) {
     if (!r || !r.id) continue;
     map.set(r.id, { ...r });
-    if (Number(r.number) > maxNumber) maxNumber = Number(r.number);
+    if (r.th) activeTripleHashes.set(r.th, r.id);
+    if (Number(r.number) > seqCounter) seqCounter = Number(r.number);
   }
 
   // Deduplicate identical events before sorting
@@ -259,18 +298,35 @@ async function reduceEventLog(archiveObj, events) {
     }
   }
 
+  // Release triple-name hashes for any archived base records that were subsequently deleted
+  for (const delId of deletedIds) {
+    const existing = map.get(delId);
+    if (existing) {
+      if (existing.th && activeTripleHashes.get(existing.th) === delId) {
+        activeTripleHashes.delete(existing.th);
+      }
+      map.delete(delId);
+    }
+  }
+
   for (const ev of sorted) {
     const isAdminOp = Boolean(ev.at && validTokens.has(ev.at));
     if (ev.op === "add") {
       if (!map.has(ev.id) && !deletedIds.has(ev.id)) {
-        maxNumber += 1;
+        const th = typeof ev.th === "string" ? ev.th : "";
+        // Reject duplicate triple name across all active registrations
+        if (th && activeTripleHashes.has(th)) {
+          continue;
+        }
+        seqCounter += 1;
         // Admin: unlimited (مفتوح) | Regular user: generous family count (up to 30)
         const maxAdults = isAdminOp ? null : REGULAR_MAX_ADULTS;
         const maxChildren = isAdminOp ? null : REGULAR_MAX_CHILDREN;
-        map.set(ev.id, {
+        const item = {
           id: ev.id,
-          number: maxNumber,
+          number: seqCounter,
           enc: ev.enc || "",
+          ...(th ? { th } : {}),
           adults: clampCount(ev.adults, 1, maxAdults),
           children: clampCount(ev.children, 0, maxChildren),
           hasComment: Boolean(ev.hasComment),
@@ -285,7 +341,9 @@ async function reduceEventLog(archiveObj, events) {
               ? ev.eventCheckedInAt || new Date(ev.ts || Date.now()).toISOString()
               : null,
           createdAt: new Date(ev.ts || Date.now()).toISOString(),
-        });
+        };
+        map.set(ev.id, item);
+        if (th) activeTripleHashes.set(th, ev.id);
       }
     } else if (ev.op === "checkin") {
       const existing = map.get(ev.id);
@@ -306,6 +364,26 @@ async function reduceEventLog(archiveObj, events) {
     } else if (ev.op === "edit" && isAdminOp) {
       const existing = map.get(ev.id);
       if (existing) {
+        const nextTh = typeof ev.th === "string" ? ev.th : undefined;
+        // Reject rename if new triple name collides with another active registration
+        if (
+          nextTh &&
+          activeTripleHashes.has(nextTh) &&
+          activeTripleHashes.get(nextTh) !== ev.id
+        ) {
+          continue;
+        }
+        if (nextTh !== undefined) {
+          if (existing.th && activeTripleHashes.get(existing.th) === ev.id) {
+            activeTripleHashes.delete(existing.th);
+          }
+          if (nextTh) {
+            existing.th = nextTh;
+            activeTripleHashes.set(nextTh, ev.id);
+          } else {
+            delete existing.th;
+          }
+        }
         if (ev.enc) existing.enc = ev.enc;
         // Admin edit: unlimited (مفتوح)
         if (ev.adults !== undefined)
@@ -315,14 +393,30 @@ async function reduceEventLog(archiveObj, events) {
         if (ev.hasComment !== undefined) existing.hasComment = Boolean(ev.hasComment);
       }
     } else if (ev.op === "delete" && isAdminOp) {
+      const existing = map.get(ev.id);
+      if (existing && existing.th && activeTripleHashes.get(existing.th) === ev.id) {
+        activeTripleHashes.delete(existing.th);
+      }
       map.delete(ev.id);
       deletedIds.add(ev.id);
     }
   }
 
+  // Automatically sort and renumber sequentially (1..N) so deleting any name leaves ZERO gaps
+  const ordered = Array.from(map.values()).sort(
+    (a, b) =>
+      (Number(a.number) || 0) - (Number(b.number) || 0) ||
+      String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+      String(a.id).localeCompare(String(b.id))
+  );
+  const renumbered = ordered.map((item, idx) => ({
+    ...item,
+    number: idx + 1,
+  }));
+
   return {
-    registrations: Array.from(map.values()).sort((a, b) => a.number - b.number),
-    lastNumber: maxNumber,
+    registrations: renumbered,
+    lastNumber: renumbered.length,
   };
 }
 
@@ -995,6 +1089,7 @@ export default function SudanOpenDay() {
   const [editAdults, setEditAdults] = useState(1);
   const [editChildren, setEditChildren] = useState(0);
   const [editComment, setEditComment] = useState("");
+  const [editError, setEditError] = useState("");
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [manualName, setManualName] = useState("");
@@ -1002,6 +1097,7 @@ export default function SudanOpenDay() {
   const [manualChildren, setManualChildren] = useState(0);
   const [manualComment, setManualComment] = useState("");
   const [manualPresent, setManualPresent] = useState(true);
+  const [manualError, setManualError] = useState("");
 
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [toast, setToast] = useState(null);
@@ -1228,12 +1324,14 @@ export default function SudanOpenDay() {
       }
 
       await flushPendingOps();
-      await recomputeState();
+      const latest = await recomputeState();
       setLiveConnected(true);
       markSyncedNow("متصل ومزامن لحظياً ⚡");
+      return latest;
     } catch {
-      await recomputeState();
+      const fallback = await recomputeState();
       setSyncState("وضع محلي (سيتم التزامن تلقائياً)");
+      return fallback;
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
       setIsSyncingNow(false);
@@ -1444,12 +1542,47 @@ export default function SudanOpenDay() {
   }, [myLocalRegs]);
 
   const nextNumber = useMemo(() => {
-    const maxFromList = registrations.reduce(
-      (max, item) => (item.number > max ? item.number : max),
-      0
-    );
-    return Math.max(maxFromList, lastAssignedNum) + 1;
-  }, [registrations, lastAssignedNum]);
+    return registrations.length + 1;
+  }, [registrations]);
+
+  // Checks whether a 3-part (triple) name already matches any active registration
+  const findDuplicateTripleRegistration = async (
+    candidateName,
+    regsList = registrations,
+    excludeId = null
+  ) => {
+    const tripleKey = getTripleNameKey(candidateName);
+    if (!tripleKey) return null;
+    const tripleHash = await computeTripleNameHash(candidateName);
+
+    for (const r of regsList || []) {
+      if (!r || !r.id || r.id === excludeId) continue;
+
+      // 1. Privacy-preserving SHA-256 triple-name hash match (works for ALL users & devices)
+      if (tripleHash && r.th && r.th === tripleHash) {
+        return r;
+      }
+
+      // 2. Local device plaintext cache match
+      const localMine = myLocalRegMap.get(r.id);
+      if (localMine?.name && getTripleNameKey(localMine.name) === tripleKey) {
+        return r;
+      }
+
+      // 3. Admin decrypted name match (also catches legacy records created before th existed)
+      if (isAdmin && adminCreds?.privKey) {
+        const cacheKey = `${r.id}:${r.enc}`;
+        let dec = decryptedMap[cacheKey];
+        if (!dec && r.enc) {
+          dec = await decryptPrivateFields(r.enc, adminCreds.privKey);
+        }
+        if (dec?.name && getTripleNameKey(dec.name) === tripleKey) {
+          return r;
+        }
+      }
+    }
+    return null;
+  };
 
   const myLocalRegMap = useMemo(() => {
     const m = new Map();
@@ -1730,7 +1863,18 @@ export default function SudanOpenDay() {
     setIsSubmitting(true);
     try {
       // Quick pre-sync (capped at 3.5s so slow networks never stall registration)
-      await syncFromCloud(false, 3500);
+      const freshRegs = (await syncFromCloud(false, 3500)) || registrations;
+
+      // Prevent duplicate registration if triple (3-part) name matches an already registered name
+      const duplicate = await findDuplicateTripleRegistration(cleanName, freshRegs);
+      if (duplicate) {
+        setFormError(
+          isAdminSubmit
+            ? `هذا الاسم الثلاثي مسجل مسبقاً في القائمة (رقم #${duplicate.number}) — لا يمكن تكرار حفظه.`
+            : "هذا الاسم الثلاثي مسجل مسبقاً في القائمة — لا يمكن تكرار التسجيل."
+        );
+        return;
+      }
 
       const maxAdults = isAdminSubmit ? null : REGULAR_MAX_ADULTS;
       const maxChildren = isAdminSubmit ? null : REGULAR_MAX_CHILDREN;
@@ -1739,11 +1883,13 @@ export default function SudanOpenDay() {
       const comment = commentInput.trim();
       const id = `sdn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const enc = await encryptPrivateFields(cleanName, comment);
+      const th = await computeTripleNameHash(cleanName);
 
       const ev = {
         op: "add",
         id,
         enc,
+        ...(th ? { th } : {}),
         adults,
         children,
         hasComment: Boolean(comment),
@@ -1858,19 +2004,38 @@ export default function SudanOpenDay() {
     setEditAdults(reg.adults);
     setEditChildren(reg.children);
     setEditComment(dec.comment || "");
+    setEditError("");
   };
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!isAdmin || !adminCreds || !editingReg) return;
+    setEditError("");
     const clean = editName.trim();
-    if (clean.length < 2) return;
+    if (clean.length < 2) {
+      setEditError("يرجى كتابة الاسم بشكل صحيح.");
+      return;
+    }
+
+    const duplicate = await findDuplicateTripleRegistration(
+      clean,
+      registrations,
+      editingReg.id
+    );
+    if (duplicate) {
+      setEditError(
+        `هذا الاسم الثلاثي مطابق لمسجل آخر (رقم #${duplicate.number}) — لا يمكن تكرار حفظه.`
+      );
+      return;
+    }
 
     const enc = await encryptPrivateFields(clean, editComment.trim());
+    const th = await computeTripleNameHash(clean);
     const ev = {
       op: "edit",
       id: editingReg.id,
       enc,
+      th,
       adults: clampCount(editAdults, 1, null),
       children: clampCount(editChildren, 0, null),
       hasComment: Boolean(editComment.trim()),
@@ -1879,6 +2044,7 @@ export default function SudanOpenDay() {
     };
     await publishEvent(ev);
     setEditingReg(null);
+    setEditError("");
     showToast("تم حفظ التعديلات ومزامنتها مباشرة ✓");
   };
 
@@ -1888,7 +2054,7 @@ export default function SudanOpenDay() {
     const labelSuffix =
       isRegRevealedByAdmin(reg.id) && dec.name ? ` (${dec.name})` : "";
     const ok = window.confirm(
-      `هل أنت متأكد من حذف تسجيل رقم #${reg.number}${labelSuffix}؟`
+      `هل أنت متأكد من حذف تسجيل رقم #${reg.number}${labelSuffix}؟ سيتم إعادة ترتيب الأرقام تلقائياً بعد الحذف.`
     );
     if (!ok) return;
     const ev = {
@@ -1899,20 +2065,36 @@ export default function SudanOpenDay() {
     };
     await publishEvent(ev);
     setMyLocalRegs((prev) => prev.filter((x) => x.id !== reg.id));
-    showToast(`تم حذف التسجيل #${reg.number} ومزامنته`, "info");
+    showToast(`تم حذف التسجيل #${reg.number} وإعادة ترتيب الأرقام تلقائياً ✓`, "info");
   };
 
   const handleManualAdd = async (e) => {
     e.preventDefault();
     if (!isAdmin || !adminCreds) return;
+    setManualError("");
     const clean = manualName.trim();
-    if (clean.length < 2) return;
+    if (clean.length < 2) {
+      setManualError("يرجى كتابة الاسم بشكل صحيح.");
+      return;
+    }
+
+    const freshRegs = (await syncFromCloud(false, 2500)) || registrations;
+    const duplicate = await findDuplicateTripleRegistration(clean, freshRegs);
+    if (duplicate) {
+      setManualError(
+        `هذا الاسم الثلاثي مسجل مسبقاً في القائمة (رقم #${duplicate.number}) — لا يمكن تكرار حفظه.`
+      );
+      return;
+    }
+
     const id = `sdn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const enc = await encryptPrivateFields(clean, manualComment.trim());
+    const th = await computeTripleNameHash(clean);
     const ev = {
       op: "add",
       id,
       enc,
+      ...(th ? { th } : {}),
       adults: clampCount(manualAdults, 1, null),
       children: clampCount(manualChildren, 0, null),
       hasComment: Boolean(manualComment.trim()),
@@ -1929,6 +2111,7 @@ export default function SudanOpenDay() {
     setManualChildren(0);
     setManualComment("");
     setManualPresent(true);
+    setManualError("");
     setShowAddModal(false);
     showToast("تمت إضافة الحضور ومزامنته بنجاح ✓");
   };
@@ -2318,7 +2501,7 @@ export default function SudanOpenDay() {
                       setNameInput(e.target.value);
                       if (formError) setFormError("");
                     }}
-                    placeholder="اكتب الاسم الكامل هنا..."
+                    placeholder="اكتب الاسم الثلاثي الكامل هنا..."
                     required
                     maxLength={80}
                     autoComplete="name"
@@ -2467,7 +2650,10 @@ export default function SudanOpenDay() {
                     )}
                     <button
                       type="button"
-                      onClick={() => setShowAddModal(true)}
+                      onClick={() => {
+                        setManualError("");
+                        setShowAddModal(true);
+                      }}
                       className="sdn-btn sdn-btn-sm sdn-btn-green"
                     >
                       ➕ إضافة حضور
@@ -3023,7 +3209,10 @@ export default function SudanOpenDay() {
                 <input
                   type="text"
                   value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
+                  onChange={(e) => {
+                    setEditName(e.target.value);
+                    if (editError) setEditError("");
+                  }}
                   required
                   className="sdn-input"
                 />
@@ -3062,6 +3251,7 @@ export default function SudanOpenDay() {
                   className="sdn-input sdn-textarea"
                 />
               </div>
+              {editError && <div className="sdn-form-error">⚠️ {editError}</div>}
               <div className="sdn-modal-actions">
                 <button type="submit" className="sdn-btn sdn-btn-confirm">
                   💾 حفظ التعديلات
@@ -3104,8 +3294,11 @@ export default function SudanOpenDay() {
                 <input
                   type="text"
                   value={manualName}
-                  onChange={(e) => setManualName(e.target.value)}
-                  placeholder="اسم الحاضر..."
+                  onChange={(e) => {
+                    setManualName(e.target.value);
+                    if (manualError) setManualError("");
+                  }}
+                  placeholder="اكتب الاسم الثلاثي الكامل..."
                   required
                   autoFocus
                   className="sdn-input"
@@ -3153,6 +3346,7 @@ export default function SudanOpenDay() {
                 />
                 <span>وضع علامة (كوش ✓) تأكيد الحضور وحضور الفعالية فوراً</span>
               </label>
+              {manualError && <div className="sdn-form-error">⚠️ {manualError}</div>}
               <div className="sdn-modal-actions">
                 <button type="submit" className="sdn-btn sdn-btn-confirm">
                   ✅ إضافة الآن
