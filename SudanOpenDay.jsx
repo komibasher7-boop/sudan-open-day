@@ -208,17 +208,6 @@ function normalizeArabicDigits(str) {
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
 }
 
-function normalizeArabicForSort(str) {
-  return String(str ?? "")
-    .trim()
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
-}
-
 function clampCount(raw, minVal, maxVal) {
   const parsed = parseInt(normalizeArabicDigits(raw), 10);
   const safe = Number.isFinite(parsed) ? parsed : minVal;
@@ -1571,7 +1560,7 @@ export default function SudanOpenDay() {
     });
   }, [registrations, isAdmin, filterMode, searchQuery, decryptedMap]);
 
-  // Sorted, compact list dedicated exclusively to printing (alphabetical أ - ي)
+  // Ordered, compact list dedicated exclusively to printing (ordered strictly by registration number)
   const printRegistrations = useMemo(() => {
     const items = displayedRegistrations.map((reg) => {
       const dec = getDecrypted(reg);
@@ -1583,7 +1572,6 @@ export default function SudanOpenDay() {
       return {
         reg,
         displayName,
-        sortKey: normalizeArabicForSort(displayName),
         comment: isAdmin && dec.comment ? dec.comment.trim() : "",
         adults: Number(reg.adults) || 0,
         children: Number(reg.children) || 0,
@@ -1591,17 +1579,9 @@ export default function SudanOpenDay() {
       };
     });
 
-    items.sort((a, b) => {
-      const aEmpty = !a.sortKey;
-      const bEmpty = !b.sortKey;
-      if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
-      const cmp = a.sortKey.localeCompare(b.sortKey, "ar", {
-        sensitivity: "base",
-        numeric: true,
-      });
-      if (cmp !== 0) return cmp;
-      return (Number(a.reg.number) || 0) - (Number(b.reg.number) || 0);
-    });
+    items.sort(
+      (a, b) => (Number(a.reg.number) || 0) - (Number(b.reg.number) || 0)
+    );
 
     return items;
   }, [displayedRegistrations, isAdmin, decryptedMap, myLocalRegMap]);
@@ -2377,7 +2357,7 @@ export default function SudanOpenDay() {
                       type="button"
                       onClick={() => window.print()}
                       className="sdn-btn sdn-btn-sm sdn-btn-light"
-                      title="طباعة كشف الحضور مرتب أبجدياً مع كوشين (حضر / لا)"
+                      title="طباعة كشف الحضور مرتب حسب رقم التسجيل مع كوشين (حضر / لا)"
                     >
                       🖨️ طباعة
                     </button>
@@ -3065,7 +3045,7 @@ export default function SudanOpenDay() {
             <div>
               <h1 className="sdn-print-title">كشف حضور اليوم السوداني المفتوح</h1>
               <div className="sdn-print-subtitle">
-                الجمعية السودانية بمدينة بيزنسون — الترتيب: أبجدي (أ - ي)
+                الجمعية السودانية بمدينة بيزنسون — الترتيب: حسب رقم التسجيل
                 {filterMode !== "all" ? ` • ${printFilterLabel}` : ""}
               </div>
             </div>
@@ -3100,9 +3080,8 @@ export default function SudanOpenDay() {
         <table className="sdn-print-table">
           <thead>
             <tr>
-              <th className="col-seq">م</th>
               <th className="col-regno">الرقم</th>
-              <th className="col-name">الاسم الكامل (مرتب أبجدياً)</th>
+              <th className="col-name">الاسم الكامل</th>
               <th className="col-num">بالغ</th>
               <th className="col-num">طفل</th>
               <th className="col-num col-total">المجموع</th>
@@ -3114,15 +3093,14 @@ export default function SudanOpenDay() {
           <tbody>
             {printRegistrations.length === 0 ? (
               <tr>
-                <td colSpan={9} className="sdn-print-empty">
+                <td colSpan={8} className="sdn-print-empty">
                   لا توجد أسماء مسجلة للطباعة حالياً.
                 </td>
               </tr>
             ) : (
               <>
-                {printRegistrations.map((item, idx) => (
+                {printRegistrations.map((item) => (
                   <tr key={item.reg.id}>
-                    <td className="col-seq">{idx + 1}</td>
                     <td className="col-regno">#{item.reg.number}</td>
                     <td className="col-name">
                       {item.displayName || "—"}
@@ -3148,7 +3126,7 @@ export default function SudanOpenDay() {
                   </tr>
                 ))}
                 <tr className="sdn-print-total-row">
-                  <td colSpan={3} className="col-name">
+                  <td colSpan={2} className="col-name">
                     الإجمالي ({printTotals.groups} تسجيل)
                   </td>
                   <td className="col-num">{printTotals.adults}</td>
@@ -3170,7 +3148,7 @@ export default function SudanOpenDay() {
             <span>مسؤول الاستقبال: ___________________</span>
           </div>
           <div className="sdn-print-foot-note">
-            أمانة الإعلام بالجمعية السودانية بمدينة بيزنسون — كشف مطبوع ومرتب أبجدياً
+            أمانة الإعلام بالجمعية السودانية بمدينة بيزنسون — رقم التسجيل هو الرقم في القائمة
           </div>
         </footer>
       </section>
@@ -4745,19 +4723,12 @@ const CSS_STYLES = `
     background: #F9FAFB;
   }
 
-  .sdn-print-table .col-seq {
-    width: 24px;
-    text-align: center;
-    font-weight: 800;
-    font-size: 9px;
-  }
-
   .sdn-print-table .col-regno {
-    width: 34px;
+    width: 38px;
     text-align: center;
-    color: #444444;
-    font-size: 8.5px;
-    font-weight: 700;
+    color: #000000;
+    font-size: 9.5px;
+    font-weight: 800;
   }
 
   .sdn-print-table .col-name {
