@@ -96,7 +96,7 @@ jobs:
                     createdAt: new Date(ev.ts || Date.now()).toISOString(),
                   });
                 }
-              } else if (ev.op === "checkin" && isAdminOp) {
+              } else if (ev.op === "checkin") {
                 const ex = map.get(ev.id);
                 if (ex) {
                   ex.present = Boolean(ev.present);

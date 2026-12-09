@@ -287,7 +287,7 @@ async function reduceEventLog(archiveObj, events) {
           createdAt: new Date(ev.ts || Date.now()).toISOString(),
         });
       }
-    } else if (ev.op === "checkin" && isAdminOp) {
+    } else if (ev.op === "checkin") {
       const existing = map.get(ev.id);
       if (existing) {
         existing.present = Boolean(ev.present);
@@ -1659,7 +1659,6 @@ export default function SudanOpenDay() {
   };
 
   const handleTogglePresent = async (reg) => {
-    if (!isAdmin || !adminCreds) return;
     const nextPresent = !reg.present;
     const ev = {
       op: "checkin",
@@ -1667,7 +1666,7 @@ export default function SudanOpenDay() {
       present: nextPresent,
       checkedInAt: nextPresent ? new Date().toISOString() : null,
       ts: Date.now(),
-      at: adminCreds.adminToken,
+      ...(isAdmin && adminCreds?.adminToken ? { at: adminCreds.adminToken } : {}),
     };
     await publishEvent(ev);
   };
@@ -1773,7 +1772,7 @@ export default function SudanOpenDay() {
       "📅 السبت 9 يناير 2027 | SALLE BATTANT",
       "━━━━━━━━━━━━━━━━━━",
       `📝 إجمالي المسجلين: ${stats.totalGroups} تسجيل (${stats.totalPeople} فرد: ${stats.totalAdults} بالغ + ${stats.totalChildren} طفل)`,
-      `🔵 تأكيد حضور الاجتماع (كوش التأكيد): ${stats.presentGroups} تسجيل (${stats.presentPeople} فرد) — ${stats.presentPercent}%`,
+      `🔵 تأكيد الحضور (كوش التأكيد): ${stats.presentGroups} تسجيل (${stats.presentPeople} فرد) — ${stats.presentPercent}%`,
       `🟢 حضور يوم الفعالية (كوش يوم الفعالية): ${stats.eventPresentGroups} تسجيل (${stats.eventPresentPeople} فرد) — ${stats.eventPresentPercent}%`,
       `⏳ غياب يوم الفعالية: ${stats.eventAbsentGroups} تسجيل (${stats.eventAbsentPeople} فرد)`,
       "━━━━━━━━━━━━━━━━━━",
@@ -1805,7 +1804,7 @@ export default function SudanOpenDay() {
         adults: r.adults,
         children: r.children,
         comment: d.comment || "",
-        meetingConfirmed: Boolean(r.present),
+        attendanceConfirmed: Boolean(r.present),
         checkedInAt: r.checkedInAt,
         eventDayPresent: Boolean(r.eventPresent),
         eventCheckedInAt: r.eventCheckedInAt,
@@ -2267,8 +2266,8 @@ export default function SudanOpenDay() {
                 </h2>
                 <p className="sdn-list-desc">
                   {isAdmin
-                    ? "وضع الأدمن مفتوح: يمكنك رؤية جميع الأسماء والتعليقات وعمل (كوش ✓) للحضور والتعديل والحذف."
-                    : "الأسماء مخفية بتأثير إخفاء تلغرام — يظهر لك اسمك ورقمك فقط ولا تظهر أسماء الآخرين إلا للأدمن."}
+                    ? "وضع الأدمن مفتوح: يمكنك رؤية جميع الأسماء والتعليقات وعمل كوش (تأكيد الحضور وحضور الفعالية) والتعديل والحذف."
+                    : "الأسماء مخفية بتأثير إخفاء تلغرام — يظهر لك اسمك ورقمك فقط، ويمكن للعامة الضغط على كوش (تأكيد الحضور ✓)، أما كوش (حضور الفعالية) فهو متاح لمن لديه الكود فقط."}
                 </p>
               </div>
 
@@ -2349,7 +2348,7 @@ export default function SudanOpenDay() {
                       className={`sdn-pill ${filterMode === "present" ? "active" : ""}`}
                       onClick={() => setFilterMode("present")}
                     >
-                      🔵 تأكيد ({stats.presentGroups})
+                      🔵 تأكيد الحضور ({stats.presentGroups})
                     </button>
                     <button
                       type="button"
@@ -2437,7 +2436,7 @@ export default function SudanOpenDay() {
                     <div
                       key={reg.id}
                       className={`sdn-row ${isMine ? "sdn-row-mine" : ""} ${
-                        reg.eventPresent ? "sdn-row-present" : ""
+                        isAdmin && reg.eventPresent ? "sdn-row-present" : ""
                       }`}
                     >
                       {/* Band 1: Number + Full-Width Name + Aligned Edit/Delete Icons */}
@@ -2458,7 +2457,7 @@ export default function SudanOpenDay() {
                                 }}
                               />
                             )}
-                            {(isMine || reg.present || reg.eventPresent) && (
+                            {(isMine || reg.present || (isAdmin && reg.eventPresent)) && (
                               <div className="sdn-row-badges">
                                 {isMine && (
                                   <span className="sdn-mine-badge">تسجيلك</span>
@@ -2466,7 +2465,7 @@ export default function SudanOpenDay() {
                                 {reg.present && (
                                   <span className="sdn-confirmed-chip">مؤكد ✓</span>
                                 )}
-                                {reg.eventPresent && (
+                                {isAdmin && reg.eventPresent && (
                                   <span className="sdn-present-chip">حضر الفعالية ✓</span>
                                 )}
                               </div>
@@ -2518,22 +2517,26 @@ export default function SudanOpenDay() {
                         </div>
                       )}
 
-                      {/* Band 3: Dedicated Organized Dual Check-in Bar (Admin Only) */}
-                      {isAdmin && (
-                        <div className="sdn-dual-coche">
-                          <button
-                            type="button"
-                            onClick={() => handleTogglePresent(reg)}
-                            className={`sdn-coche-pill sdn-coche-confirm ${
-                              reg.present ? "checked" : ""
-                            }`}
-                            title="كوش تأكيد الحضور (الاجتماع التحضيري)"
-                            aria-label={`كوش تأكيد رقم ${reg.number}`}
-                          >
-                            <span className="sdn-coche-box">{reg.present ? "✓" : ""}</span>
-                            <span>تأكيد الاجتماع</span>
-                          </button>
+                      {/* Band 3: Check-in Bar (تأكيد الحضور للعامة | حضور الفعالية لمن لديه الكود فقط) */}
+                      <div
+                        className={`sdn-dual-coche ${
+                          isAdmin ? "" : "sdn-dual-coche-single"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePresent(reg)}
+                          className={`sdn-coche-pill sdn-coche-confirm ${
+                            reg.present ? "checked" : ""
+                          }`}
+                          title="كوش تأكيد الحضور"
+                          aria-label={`كوش تأكيد الحضور رقم ${reg.number}`}
+                        >
+                          <span className="sdn-coche-box">{reg.present ? "✓" : ""}</span>
+                          <span>تأكيد الحضور</span>
+                        </button>
 
+                        {isAdmin && (
                           <button
                             type="button"
                             onClick={() => handleToggleEventPresent(reg)}
@@ -2541,13 +2544,15 @@ export default function SudanOpenDay() {
                               reg.eventPresent ? "checked" : ""
                             }`}
                             title="كوش الحضور الفعلي يوم الفعالية (09/01/2027)"
-                            aria-label={`كوش يوم الفعالية رقم ${reg.number}`}
+                            aria-label={`كوش حضور الفعالية رقم ${reg.number}`}
                           >
-                            <span className="sdn-coche-box">{reg.eventPresent ? "✓" : ""}</span>
+                            <span className="sdn-coche-box">
+                              {reg.eventPresent ? "✓" : ""}
+                            </span>
                             <span>حضور الفعالية</span>
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -2557,7 +2562,7 @@ export default function SudanOpenDay() {
         </section>
 
         {/* ================================================================ */}
-        {/* COMPACT LIVE BOTTOM TOTALS SUMMARY (تأكيد الاجتماع + يوم الفعالية) */}
+        {/* COMPACT LIVE BOTTOM TOTALS SUMMARY (تأكيد الحضور للعامة + يوم الفعالية للأدمن فقط) */}
         {/* ================================================================ */}
         <section className="sdn-section sdn-section-tight" aria-label="الإجمالي المباشر للحضور">
           <div className="sdn-summary-panel sdn-summary-compact">
@@ -2611,23 +2616,29 @@ export default function SudanOpenDay() {
               </div>
             </div>
 
-            {/* Separated Tallies: 1) Meeting Confirmation Check-in  2) Event Day Check-in */}
-            <div className="sdn-split-tallies">
+            {/* Separated Tallies: 1) Attendance Confirmation (Public)  2) Event Day Attendance (Code/Admin Only) */}
+            <div
+              className={`sdn-split-tallies ${
+                isAdmin ? "" : "sdn-split-tallies-single"
+              }`}
+            >
               <div className="sdn-tally-group sdn-tally-group-confirm">
-                <div className="sdn-tally-group-title">🔵 تأكيد الحضور للاجتماع (كوش التأكيد)</div>
+                <div className="sdn-tally-group-title">🔵 تأكيد الحضور (كوش تأكيد الحضور)</div>
                 <div className="sdn-tally-pair">
                   <span>تم التأكيد: <strong>{stats.presentGroups} ({stats.presentPeople} فرد)</strong></span>
                   <span>متبقي: <strong>{stats.absentGroups} ({stats.absentPeople} فرد)</strong></span>
                 </div>
               </div>
 
-              <div className="sdn-tally-group sdn-tally-group-event">
-                <div className="sdn-tally-group-title">🟢 حضور يوم الفعالية 09/01/2027 (كوش الفعالية)</div>
-                <div className="sdn-tally-pair">
-                  <span>حضر فعلياً: <strong>{stats.eventPresentGroups} ({stats.eventPresentPeople} فرد)</strong></span>
-                  <span>غياب: <strong>{stats.eventAbsentGroups} ({stats.eventAbsentPeople} فرد)</strong></span>
+              {isAdmin && (
+                <div className="sdn-tally-group sdn-tally-group-event">
+                  <div className="sdn-tally-group-title">🟢 حضور يوم الفعالية 09/01/2027 (كوش الفعالية)</div>
+                  <div className="sdn-tally-pair">
+                    <span>حضر فعلياً: <strong>{stats.eventPresentGroups} ({stats.eventPresentPeople} فرد)</strong></span>
+                    <span>غياب: <strong>{stats.eventAbsentGroups} ({stats.eventAbsentPeople} فرد)</strong></span>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </section>
@@ -2707,7 +2718,7 @@ export default function SudanOpenDay() {
             <form onSubmit={handleAdminUnlock} className="sdn-modal-body">
               <p className="sdn-modal-desc">
                 أدخل كلمة سر الأدمن لفك تشفير وإظهار جميع الأسماء والتعليقات
-                وتفعيل كوش الحضور والتعديل والحذف.
+                وتفعيل كوش حضور الفعالية والتعديل والحذف.
               </p>
               <input
                 type="password"
@@ -2895,7 +2906,7 @@ export default function SudanOpenDay() {
                   checked={manualPresent}
                   onChange={(e) => setManualPresent(e.target.checked)}
                 />
-                <span>وضع علامة (كوش ✓) حاضر فوراً في الاجتماع</span>
+                <span>وضع علامة (كوش ✓) تأكيد الحضور وحضور الفعالية فوراً</span>
               </label>
               <div className="sdn-modal-actions">
                 <button type="submit" className="sdn-btn sdn-btn-confirm">
@@ -3863,6 +3874,9 @@ const CSS_STYLES = `
   border-top: 1px dashed #E2E8F0;
   width: 100%;
 }
+.sdn-dual-coche-single {
+  grid-template-columns: 1fr;
+}
 
 .sdn-coche-pill {
   display: inline-flex;
@@ -4166,6 +4180,9 @@ const CSS_STYLES = `
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
+}
+.sdn-split-tallies-single {
+  grid-template-columns: 1fr;
 }
 
 .sdn-tally-group {
