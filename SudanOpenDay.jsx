@@ -208,6 +208,17 @@ function normalizeArabicDigits(str) {
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
 }
 
+function normalizeArabicForSort(str) {
+  return String(str ?? "")
+    .trim()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
 function clampCount(raw, minVal, maxVal) {
   const parsed = parseInt(normalizeArabicDigits(raw), 10);
   const safe = Number.isFinite(parsed) ? parsed : minVal;
@@ -1560,6 +1571,69 @@ export default function SudanOpenDay() {
     });
   }, [registrations, isAdmin, filterMode, searchQuery, decryptedMap]);
 
+  // Sorted, compact list dedicated exclusively to printing (alphabetical أ - ي)
+  const printRegistrations = useMemo(() => {
+    const items = displayedRegistrations.map((reg) => {
+      const dec = getDecrypted(reg);
+      const isMine = myLocalRegMap.has(reg.id);
+      const canSeeName = isAdmin || isMine;
+      const displayName = canSeeName
+        ? (dec.name || "").trim()
+        : `مسجل #${reg.number}`;
+      return {
+        reg,
+        displayName,
+        sortKey: normalizeArabicForSort(displayName),
+        comment: isAdmin && dec.comment ? dec.comment.trim() : "",
+        adults: Number(reg.adults) || 0,
+        children: Number(reg.children) || 0,
+        total: (Number(reg.adults) || 0) + (Number(reg.children) || 0),
+      };
+    });
+
+    items.sort((a, b) => {
+      const aEmpty = !a.sortKey;
+      const bEmpty = !b.sortKey;
+      if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
+      const cmp = a.sortKey.localeCompare(b.sortKey, "ar", {
+        sensitivity: "base",
+        numeric: true,
+      });
+      if (cmp !== 0) return cmp;
+      return (Number(a.reg.number) || 0) - (Number(b.reg.number) || 0);
+    });
+
+    return items;
+  }, [displayedRegistrations, isAdmin, decryptedMap, myLocalRegMap]);
+
+  const printTotals = useMemo(() => {
+    let adults = 0;
+    let children = 0;
+    for (const item of printRegistrations) {
+      adults += item.adults;
+      children += item.children;
+    }
+    return {
+      groups: printRegistrations.length,
+      adults,
+      children,
+      people: adults + children,
+    };
+  }, [printRegistrations]);
+
+  const printFilterLabel =
+    filterMode === "present"
+      ? "تأكيد الحضور فقط"
+      : filterMode === "absent"
+      ? "غير المؤكدين فقط"
+      : filterMode === "event_present"
+      ? "حضور الفعالية فقط"
+      : filterMode === "event_absent"
+      ? "غياب الفعالية فقط"
+      : filterMode === "commented"
+      ? "ذوو التعليقات فقط"
+      : "جميع المسجلين";
+
   const handleConfirmRegistration = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -2303,6 +2377,7 @@ export default function SudanOpenDay() {
                       type="button"
                       onClick={() => window.print()}
                       className="sdn-btn sdn-btn-sm sdn-btn-light"
+                      title="طباعة كشف الحضور مرتب أبجدياً مع كوشين (حضر / لا)"
                     >
                       🖨️ طباعة
                     </button>
@@ -2972,6 +3047,133 @@ export default function SudanOpenDay() {
           </div>
         </div>
       )}
+
+      {/* ================================================================ */}
+      {/* DEDICATED COMPACT PRINT SHEET (SORTED NAMES + حضر / لا CHECKBOXES) */}
+      {/* ================================================================ */}
+      <section className="sdn-print-sheet" aria-label="كشف حضور اليوم السوداني المفتوح للطباعة">
+        <div className="sdn-print-accent" aria-hidden="true">
+          <span style={{ background: "#D21034" }} />
+          <span style={{ background: "#E5E7EB" }} />
+          <span style={{ background: "#111315" }} />
+          <span style={{ background: "#007229" }} />
+        </div>
+
+        <header className="sdn-print-header">
+          <div className="sdn-print-title-block">
+            <SudanFlag width={24} height={16} />
+            <div>
+              <h1 className="sdn-print-title">كشف حضور اليوم السوداني المفتوح</h1>
+              <div className="sdn-print-subtitle">
+                الجمعية السودانية بمدينة بيزنسون — الترتيب: أبجدي (أ - ي)
+                {filterMode !== "all" ? ` • ${printFilterLabel}` : ""}
+              </div>
+            </div>
+          </div>
+          <div className="sdn-print-event-meta">
+            <div>السبت 9 يناير 2027 • 12:00 - 22:00</div>
+            <div dir="ltr">SALLE BATTANT — 48 rue Battant, Besançon</div>
+          </div>
+        </header>
+
+        <div className="sdn-print-stats-bar">
+          <span>
+            المسجلين: <strong>{printTotals.groups}</strong>
+          </span>
+          <span>
+            البالغين: <strong>{printTotals.adults}</strong>
+          </span>
+          <span>
+            الأطفال: <strong>{printTotals.children}</strong>
+          </span>
+          <span>
+            الإجمالي الكلي: <strong>{printTotals.people} فرد</strong>
+          </span>
+          <span>
+            تاريخ الطباعة:{" "}
+            <strong dir="ltr">
+              {new Date().toLocaleDateString("fr-FR")}
+            </strong>
+          </span>
+        </div>
+
+        <table className="sdn-print-table">
+          <thead>
+            <tr>
+              <th className="col-seq">م</th>
+              <th className="col-regno">الرقم</th>
+              <th className="col-name">الاسم الكامل (مرتب أبجدياً)</th>
+              <th className="col-num">بالغ</th>
+              <th className="col-num">طفل</th>
+              <th className="col-num col-total">المجموع</th>
+              <th className="col-coche col-coche-yes">حضر</th>
+              <th className="col-coche col-coche-no">لا</th>
+              <th className="col-notes">ملاحظات</th>
+            </tr>
+          </thead>
+          <tbody>
+            {printRegistrations.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="sdn-print-empty">
+                  لا توجد أسماء مسجلة للطباعة حالياً.
+                </td>
+              </tr>
+            ) : (
+              <>
+                {printRegistrations.map((item, idx) => (
+                  <tr key={item.reg.id}>
+                    <td className="col-seq">{idx + 1}</td>
+                    <td className="col-regno">#{item.reg.number}</td>
+                    <td className="col-name">
+                      {item.displayName || "—"}
+                    </td>
+                    <td className="col-num">{item.adults}</td>
+                    <td className="col-num">{item.children}</td>
+                    <td className="col-num col-total">{item.total}</td>
+                    <td className="col-coche">
+                      <span className="sdn-print-check">
+                        <span className="sdn-print-box">
+                          {isAdmin && item.reg.eventPresent ? "✓" : ""}
+                        </span>
+                        <span className="sdn-print-check-lbl">حضر</span>
+                      </span>
+                    </td>
+                    <td className="col-coche">
+                      <span className="sdn-print-check">
+                        <span className="sdn-print-box" />
+                        <span className="sdn-print-check-lbl">لا</span>
+                      </span>
+                    </td>
+                    <td className="col-notes">{item.comment}</td>
+                  </tr>
+                ))}
+                <tr className="sdn-print-total-row">
+                  <td colSpan={3} className="col-name">
+                    الإجمالي ({printTotals.groups} تسجيل)
+                  </td>
+                  <td className="col-num">{printTotals.adults}</td>
+                  <td className="col-num">{printTotals.children}</td>
+                  <td className="col-num col-total">{printTotals.people}</td>
+                  <td className="col-coche" />
+                  <td className="col-coche" />
+                  <td className="col-notes" />
+                </tr>
+              </>
+            )}
+          </tbody>
+        </table>
+
+        <footer className="sdn-print-footer">
+          <div className="sdn-print-sign-row">
+            <span>إجمالي الحضور الفعلي: ____________</span>
+            <span>إجمالي الغياب: ____________</span>
+            <span>مسؤول الاستقبال: ___________________</span>
+          </div>
+          <div className="sdn-print-foot-note">
+            أمانة الإعلام بالجمعية السودانية بمدينة بيزنسون — كشف مطبوع ومرتب أبجدياً
+          </div>
+        </footer>
+      </section>
     </div>
   );
 }
@@ -4387,21 +4589,292 @@ const CSS_STYLES = `
   }
 }
 
+.sdn-print-sheet {
+  display: none;
+}
+
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 9mm 8mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .sdn-root {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    min-height: auto !important;
+    overflow: visible !important;
+    line-height: 1.3 !important;
+  }
+
   .sdn-top-ribbon,
-  .sdn-hero-actions,
-  .sdn-admin-pill,
-  #register-section,
-  .sdn-list-header-actions,
-  .sdn-admin-bar,
-  .sdn-row-actions,
-  .sdn-footer { display: none !important; }
-  .sdn-root { background: #FFFFFF; }
-  .sdn-card, .sdn-summary-panel {
-    box-shadow: none;
-    border: 1px solid #999;
-    color: #000;
-    background: #fff;
+  .sdn-toast,
+  .sdn-hero,
+  .sdn-main,
+  .sdn-footer,
+  .sdn-modal-backdrop {
+    display: none !important;
+  }
+
+  .sdn-print-sheet {
+    display: block !important;
+    width: 100%;
+    direction: rtl;
+    color: #111111;
+    background: #FFFFFF;
+    font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .sdn-print-accent {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    height: 3px;
+    margin-bottom: 6px;
+  }
+
+  .sdn-print-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 5px;
+    border-bottom: 1.5px solid #111111;
+    margin-bottom: 5px;
+  }
+
+  .sdn-print-title-block {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .sdn-print-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 900;
+    color: #000000;
+    line-height: 1.2;
+  }
+
+  .sdn-print-subtitle {
+    font-size: 9px;
+    font-weight: 600;
+    color: #333333;
+    line-height: 1.25;
+  }
+
+  .sdn-print-event-meta {
+    text-align: left;
+    font-size: 8.5px;
+    font-weight: 700;
+    color: #222222;
+    line-height: 1.35;
+  }
+
+  .sdn-print-stats-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #F4F5F7;
+    border: 0.75px solid #999999;
+    border-radius: 3px;
+    padding: 3px 8px;
+    margin-bottom: 6px;
+    font-size: 9px;
+    color: #111111;
+  }
+
+  .sdn-print-stats-bar strong {
+    font-weight: 900;
+    color: #000000;
+  }
+
+  .sdn-print-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 9.5px;
+    color: #000000;
+  }
+
+  .sdn-print-table thead {
+    display: table-header-group;
+  }
+
+  .sdn-print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .sdn-print-table th,
+  .sdn-print-table td {
+    border: 0.75px solid #444444;
+    padding: 2.5px 4px;
+    vertical-align: middle;
+    line-height: 1.25;
+  }
+
+  .sdn-print-table thead th {
+    background: #E8ECF0;
+    font-weight: 800;
+    font-size: 9px;
+    text-align: center;
+    color: #000000;
+    padding: 4px 3px;
+    border-bottom: 1.4px solid #111111;
+  }
+
+  .sdn-print-table thead th.col-name,
+  .sdn-print-table thead th.col-notes {
+    text-align: right;
+    padding-right: 6px;
+  }
+
+  .sdn-print-table tbody tr:nth-child(even) {
+    background: #F9FAFB;
+  }
+
+  .sdn-print-table .col-seq {
+    width: 24px;
+    text-align: center;
+    font-weight: 800;
+    font-size: 9px;
+  }
+
+  .sdn-print-table .col-regno {
+    width: 34px;
+    text-align: center;
+    color: #444444;
+    font-size: 8.5px;
+    font-weight: 700;
+  }
+
+  .sdn-print-table .col-name {
+    width: auto;
+    text-align: right;
+    padding-right: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #000000;
+    word-break: break-word;
+  }
+
+  .sdn-print-table .col-num {
+    width: 32px;
+    text-align: center;
+    font-size: 9.5px;
+    font-weight: 600;
+  }
+
+  .sdn-print-table .col-total {
+    width: 42px;
+    font-weight: 900;
+  }
+
+  .sdn-print-table tbody td.col-total {
+    background: #F3F4F6;
+  }
+
+  .sdn-print-table .col-coche {
+    text-align: center;
+    padding: 2px 2px;
+  }
+
+  .sdn-print-table .col-coche-yes {
+    width: 50px;
+  }
+
+  .sdn-print-table .col-coche-no {
+    width: 40px;
+  }
+
+  .sdn-print-table .col-notes {
+    width: 16%;
+    text-align: right;
+    font-size: 8.5px;
+    color: #333333;
+    padding-right: 5px;
+    word-break: break-word;
+  }
+
+  .sdn-print-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
+
+  .sdn-print-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 11px;
+    height: 11px;
+    border: 1.3px solid #111111;
+    border-radius: 1.5px;
+    background: #FFFFFF;
+    font-size: 9px;
+    font-weight: 900;
+    line-height: 1;
+    color: #000000;
+    flex-shrink: 0;
+  }
+
+  .sdn-print-check-lbl {
+    font-size: 8.5px;
+    font-weight: 700;
+    color: #111111;
+  }
+
+  .sdn-print-total-row td {
+    background: #E8ECF0 !important;
+    font-weight: 900 !important;
+    border-top: 1.4px solid #111111;
+    padding: 4px 4px;
+    font-size: 9.5px;
+  }
+
+  .sdn-print-empty {
+    text-align: center;
+    padding: 14px;
+    font-size: 10px;
+    color: #555555;
+  }
+
+  .sdn-print-footer {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px dashed #666666;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .sdn-print-sign-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 9px;
+    font-weight: 700;
+    color: #111111;
+    margin-bottom: 4px;
+  }
+
+  .sdn-print-foot-note {
+    text-align: center;
+    font-size: 8px;
+    color: #555555;
   }
 }
 `;
