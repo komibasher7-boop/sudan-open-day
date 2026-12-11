@@ -1,8 +1,8 @@
 {
   "event": "اليوم السوداني المفتوح - الجمعية السودانية بمدينة بيزنسون",
   "date": "2027-01-09",
-  "updatedAt": "2026-12-11T01:59:13.440Z",
-  "lastNumber": 19,
+  "updatedAt": "2026-12-11T17:58:06.518Z",
+  "lastNumber": 20,
   "deletedIds": [
     "sdn_1796763309660_v7lz7",
     "sdn_1796764906978_s11ah",
@@ -29,8 +29,8 @@
       "adults": 2,
       "children": 3,
       "hasComment": false,
-      "present": false,
-      "checkedInAt": null,
+      "present": true,
+      "checkedInAt": "2026-12-11T16:46:41.298Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-08T23:45:40.613Z"
@@ -94,8 +94,8 @@
       "adults": 1,
       "children": 1,
       "hasComment": false,
-      "present": false,
-      "checkedInAt": null,
+      "present": true,
+      "checkedInAt": "2026-12-11T16:46:45.688Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-09T11:12:00.778Z"
@@ -107,8 +107,8 @@
       "adults": 1,
       "children": 0,
       "hasComment": false,
-      "present": false,
-      "checkedInAt": null,
+      "present": true,
+      "checkedInAt": "2026-12-11T16:46:40.385Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-09T11:30:24.766Z"
@@ -120,8 +120,8 @@
       "adults": 2,
       "children": 2,
       "hasComment": false,
-      "present": false,
-      "checkedInAt": null,
+      "present": true,
+      "checkedInAt": "2026-12-11T16:46:38.675Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-09T17:54:22.238Z"
@@ -133,8 +133,8 @@
       "adults": 2,
       "children": 4,
       "hasComment": false,
-      "present": false,
-      "checkedInAt": null,
+      "present": true,
+      "checkedInAt": "2026-12-11T16:46:36.447Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-09T18:08:28.684Z"
@@ -147,8 +147,8 @@
       "adults": 2,
       "children": 4,
       "hasComment": false,
-      "present": false,
-      "checkedInAt": null,
+      "present": true,
+      "checkedInAt": "2026-12-11T16:46:35.152Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-09T18:53:07.592Z"
@@ -161,8 +161,8 @@
       "adults": 2,
       "children": 2,
       "hasComment": false,
-      "present": false,
-      "checkedInAt": null,
+      "present": true,
+      "checkedInAt": "2026-12-11T16:46:32.631Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-09T18:53:15.116Z"
@@ -188,8 +188,8 @@
       "adults": 3,
       "children": 2,
       "hasComment": false,
-      "present": false,
-      "checkedInAt": null,
+      "present": true,
+      "checkedInAt": "2026-12-11T16:46:26.381Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-09T19:05:24.386Z"
@@ -258,11 +258,25 @@
       "adults": 3,
       "children": 2,
       "hasComment": false,
-      "present": false,
-      "checkedInAt": null,
+      "present": true,
+      "checkedInAt": "2026-12-11T16:47:04.887Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-10T16:14:18.386Z"
+    },
+    {
+      "id": "sdn_1796991811776_1bmdw",
+      "number": 20,
+      "enc": "rsa:XNRxqPsRkUDhGofh3qNS4PXwFGs4TYQZwE7vf2ydSrHE02oPwA8CZgCZmf+/vm1x7VJSnjWQ7T1HNRYDo+cpiHylCgqCl85tAFs8G1Z/nqdKjqCvux53CaEOFzHlmw9EiwasDCO7C6/0984UawPisyxFijsYMxPoHRTqvbzxQfnXkpL7JoFgJEOZ3j9yP7wvz1s930J8f5+h0fGFzMU4/ZXeUBLLaNgGHmO6NjNTaMYoim+pbaLMLQ4vkgzjtBdOTPFPjxN+LpyA2iy6ThFOBOv9WKqG2kOYrY8aZ96cAOzovuYHzyg/++taSepICpWvtQRqenFSLqtUo0yJEa1FIQ==",
+      "th": "fc3f23d9dbecd3b4fa2de0c70e912476c9981d44ea3e0ae8f876036d431a5511",
+      "adults": 1,
+      "children": 0,
+      "hasComment": false,
+      "present": true,
+      "checkedInAt": "2026-12-11T12:23:50.702Z",
+      "eventPresent": false,
+      "eventCheckedInAt": null,
+      "createdAt": "2026-12-11T12:23:31.778Z"
     }
   ]
 }
