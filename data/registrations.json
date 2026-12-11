@@ -1,8 +1,8 @@
 {
   "event": "اليوم السوداني المفتوح - الجمعية السودانية بمدينة بيزنسون",
   "date": "2027-01-09",
-  "updatedAt": "2026-12-10T08:35:45.761Z",
-  "lastNumber": 16,
+  "updatedAt": "2026-12-11T01:59:13.440Z",
+  "lastNumber": 19,
   "deletedIds": [
     "sdn_1796763309660_v7lz7",
     "sdn_1796764906978_s11ah",
@@ -221,6 +221,48 @@
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-10T07:05:15.547Z"
+    },
+    {
+      "id": "sdn_1796918824757_hmvqt",
+      "number": 17,
+      "enc": "rsa:I5z9mFw3rqeHhHBtzDSLkOSDtxJ+8rL3uaeGYUGcvSkNj1aHQAo5KHiI9ipj63NOvC6hMY9JCkAbDEu66UfWPu+dPXiMvBmTg+q0vq74HFoS/gIeKEfspFjQqzqfa0wTyBZo8Pt+mettboC36m+lN1OvfRIWxnKmZD7uoS070LC8Ui4m2QY8iARHKBI/YFjo0xkipYKbQR2qgqS3iJ3w06ssUWgWxX41ZGiwscTnpQRy9oe8xaLPi0Wj0EwUrPksOnduUz8h0KIYd6eX7WpxX1RBBHhEobEIb012A/pS3VYLhOJ6Np+880rvApftwwlFUUIne9ax0XPXjEa7NYEunA==",
+      "th": "5ac347ebeea26581b45d0e995a9b582e3b8f791850140ba6b54e79e2e89e77dc",
+      "adults": 2,
+      "children": 2,
+      "hasComment": false,
+      "present": true,
+      "checkedInAt": "2026-12-10T16:07:30.781Z",
+      "eventPresent": false,
+      "eventCheckedInAt": null,
+      "createdAt": "2026-12-10T16:07:04.766Z"
+    },
+    {
+      "id": "sdn_1796918955691_2o683",
+      "number": 18,
+      "enc": "rsa:uoulq0y2U3ul78VBboDHp86KioCXyGO5FHh/ySJBdc5a+01SrO75n8ZdcctzsCFvZ8ztrSgaFGpMLgGOyaXEG75WQzHM8PbdTNBh344vHfTidgMAAMfGZljkEkwDe/zGhMBwZlzAK9mxZ+Xw2HArIvAb/elBbXPwX88h8UK88ecopReFpzYGQdSt3G6xuTR/165mNuVJwDILAArCPCohnxyVwMqKgfTjN71QAA+bCjITNs15L1g1k6tXHkh4xLMgHgwsaH/ICPzkGWbWwsZVSP6qWZiGN0YhykCYbndnLHJW1nsZsYwhhv6Fmjosa0pcG6pnZOCD39MvdUkQJpmByg==",
+      "th": "62d8486b1c5e10329039713a1513a263b9d9e58442e7a369d29fce6e539c0a2a",
+      "adults": 2,
+      "children": 2,
+      "hasComment": false,
+      "present": true,
+      "checkedInAt": "2026-12-10T16:46:13.258Z",
+      "eventPresent": false,
+      "eventCheckedInAt": null,
+      "createdAt": "2026-12-10T16:09:15.693Z"
+    },
+    {
+      "id": "sdn_1796919258383_esjdv",
+      "number": 19,
+      "enc": "rsa:cjoRB9XNx2LkLs3tGEXcZ7nvVUqWXKghD+7r6UvQN8cgQ0F2omuJQV6iOJDXjdZS7MmDjSintkXEHxV3EPJ4iFsXpm6swLcQg1jG05FibY1eyHYxj3pihzAlp7ehaVwmgkebtihy4nZSw0CNdSnwVF4ye39+Klejx9GtcWSOQzDq9mdZoF36NV+CUBpMV0BTncG6dX9FszRgLmYrP6MFHWf+tJdTVwtiSRBMj5sqkkKdTBO0o0Ji8gZnPwvtAFPXz19dBrXyXHU1tGU4KDnDljJHKmuMwou6xSJRId0FNgzDdBSMGJGHRCA/mMVcbeV3bVD6l109l/bwYDTvlwUNgw==",
+      "th": "9fdb93972c8708afdfc7f7b3b01679fbf9e6cd5f771f9406eb16ab22e0790ddf",
+      "adults": 3,
+      "children": 2,
+      "hasComment": false,
+      "present": false,
+      "checkedInAt": null,
+      "eventPresent": false,
+      "eventCheckedInAt": null,
+      "createdAt": "2026-12-10T16:14:18.386Z"
     }
   ]
 }
