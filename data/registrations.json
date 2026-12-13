@@ -1,8 +1,8 @@
 {
   "event": "اليوم السوداني المفتوح - الجمعية السودانية بمدينة بيزنسون",
   "date": "2027-01-09",
-  "updatedAt": "2026-12-11T17:58:06.518Z",
-  "lastNumber": 20,
+  "updatedAt": "2026-12-13T01:33:44.398Z",
+  "lastNumber": 22,
   "deletedIds": [
     "sdn_1796763309660_v7lz7",
     "sdn_1796764906978_s11ah",
@@ -277,6 +277,34 @@
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-11T12:23:31.778Z"
+    },
+    {
+      "id": "sdn_1797089627190_c6jyg",
+      "number": 21,
+      "enc": "rsa:WMq1hOAFpKEV1W30h3H0j30ZJ3X42zTUfGUL29iSWjaE8c0WlEWgpH6QHaNuYwEZU3zaeZSUZxfKJRsvI3J8cc5M0bzX2b90mK2rG5BjGeo6i5vnhkyBAznVAaPTT3gE48y+ahsPDiFSbbWz4cyQGXazkMxCIc0lr9BCjkH6AdNJmRN2397Oiz7DwS/vcvpUu72uu9PJl4LVe8C25DaCn9HQFTFZRRTlV4yM/RJmcOB5LOLiiaPhVh/68Iql+crDG+8F3LCF7DciqtBhECpGTiW0x2r8Ay/SL9fergtGramc+CWhG1KGPZ+EZafyFK8TmpJb5dQjnxqqyVrRl2T+Hg==",
+      "th": "626849bb6cb1def652d77b7b0f8f4a25664ffa6144e49acd78dbb80c3cfde166",
+      "adults": 2,
+      "children": 4,
+      "hasComment": false,
+      "present": true,
+      "checkedInAt": "2026-12-12T15:34:05.328Z",
+      "eventPresent": false,
+      "eventCheckedInAt": null,
+      "createdAt": "2026-12-12T15:33:47.192Z"
+    },
+    {
+      "id": "sdn_1797089691335_8e88c",
+      "number": 22,
+      "enc": "rsa:Lkcey9Q8CkNsPx/Q54JKw5vR1VpKQNeny0y7n2G3NLRheoUY5XNxaoBRttLIi/7ln/45/9Mqua9oIAA2a8ddyEzNrdZPXMWooVL3Wn0d+KBiLQiE/tg9TEogtJrEsQdDdwUHW/U1W4NWJsnzqaYEmiBS93MJP4mjmgSaKZ52ajuf/n66aO8vIKx+OEWlna+ca4WlhPurLNftpGR0lVkWBErV9pNWrOBRi7A9pVPrKH5WDvuKeU8oWd0Rhn2Du/j2Hjn9BMaqf2iHPYhfIko47nS+oqVvoXSYVegkQRV7iK7mgljNcaErZSqMbPSyvly2PRmkv1mk36VxRnJDylpC5A==",
+      "th": "6f0f5c1c5d31fad0428368bc281beec62d721587e8b6131fa3f033c4a3a3f38f",
+      "adults": 2,
+      "children": 1,
+      "hasComment": false,
+      "present": false,
+      "checkedInAt": null,
+      "eventPresent": false,
+      "eventCheckedInAt": null,
+      "createdAt": "2026-12-12T15:34:51.335Z"
     }
   ]
 }
