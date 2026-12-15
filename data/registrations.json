@@ -1,7 +1,7 @@
 {
   "event": "اليوم السوداني المفتوح - الجمعية السودانية بمدينة بيزنسون",
   "date": "2027-01-09",
-  "updatedAt": "2026-12-13T01:33:44.398Z",
+  "updatedAt": "2026-12-15T20:02:32.973Z",
   "lastNumber": 22,
   "deletedIds": [
     "sdn_1796763309660_v7lz7",
@@ -17,7 +17,7 @@
       "children": 0,
       "hasComment": false,
       "present": true,
-      "checkedInAt": "2026-12-09T17:54:49.474Z",
+      "checkedInAt": "2026-12-15T13:10:29.679Z",
       "eventPresent": false,
       "eventCheckedInAt": null,
       "createdAt": "2026-12-08T21:39:10.850Z"
